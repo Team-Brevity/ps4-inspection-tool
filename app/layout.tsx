@@ -14,7 +14,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Inspection tool",
-  description: "Clean inspection video audio in the browser.",
+  description:
+    "Clean inspection video audio in the browser and check whether the picture is blurry.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

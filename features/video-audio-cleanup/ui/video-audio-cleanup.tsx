@@ -2,24 +2,31 @@
 
 import { useEffect, useRef, useState } from "react";
 import { processVideoAudio } from "../audio/process-video-audio";
+import {
+  FinishVideoAborted,
+  finishVideo,
+} from "../video/finish-video";
 import { AttachmentBox } from "./attachment-box";
-import { CompareView } from "./compare-view";
+import { ProcessedView } from "./processed-view";
 import { ProcessStatus } from "./process-status";
 
 type Phase = "idle" | "processing" | "ready" | "error";
 
 export function VideoAudioCleanup() {
   const [fileName, setFileName] = useState<string | null>(null);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [processed, setProcessed] = useState<AudioBuffer | null>(null);
+  const [processedUrl, setProcessedUrl] = useState<string | null>(null);
+  const [isBlurry, setIsBlurry] = useState<boolean | null>(null);
+  const [variance, setVariance] = useState<number | null>(null);
   const jobRef = useRef(0);
+  const stopRef = useRef<(() => void) | null>(null);
   const urlRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
       jobRef.current += 1;
+      stopRef.current?.();
       if (urlRef.current) {
         URL.revokeObjectURL(urlRef.current);
       }
@@ -28,31 +35,47 @@ export function VideoAudioCleanup() {
 
   function onFile(file: File) {
     const job = ++jobRef.current;
-    const url = URL.createObjectURL(file);
+    stopRef.current?.();
+    stopRef.current = null;
     if (urlRef.current) {
       URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
     }
-    urlRef.current = url;
 
     setFileName(file.name);
-    setVideoUrl(url);
-    setProcessed(null);
+    setProcessedUrl(null);
+    setIsBlurry(null);
+    setVariance(null);
     setError(null);
     setPhase("processing");
 
     void processVideoAudio(file)
       .then((buffer) => {
         if (job !== jobRef.current) {
+          return null;
+        }
+        const task = finishVideo(file, buffer);
+        stopRef.current = task.stop;
+        return task.done;
+      })
+      .then((result) => {
+        if (!result || job !== jobRef.current) {
           return;
         }
-        setProcessed(buffer);
+        const url = URL.createObjectURL(result.blob);
+        urlRef.current = url;
+        setProcessedUrl(url);
+        setIsBlurry(result.isBlurry);
+        setVariance(result.variance);
         setPhase("ready");
       })
       .catch((caught: unknown) => {
-        if (job !== jobRef.current) {
+        if (job !== jobRef.current || caught instanceof FinishVideoAborted) {
           return;
         }
-        setProcessed(null);
+        setProcessedUrl(null);
+        setIsBlurry(null);
+        setVariance(null);
         setPhase("error");
         setError(
           caught instanceof Error
@@ -66,8 +89,12 @@ export function VideoAudioCleanup() {
     <div className="flex flex-col gap-6">
       <AttachmentBox fileName={fileName} onFile={onFile} />
       <ProcessStatus phase={phase} fileName={fileName} error={error} />
-      {videoUrl ? (
-        <CompareView videoUrl={videoUrl} processed={processed} />
+      {processedUrl && isBlurry !== null && variance !== null ? (
+        <ProcessedView
+          url={processedUrl}
+          isBlurry={isBlurry}
+          variance={variance}
+        />
       ) : null}
     </div>
   );

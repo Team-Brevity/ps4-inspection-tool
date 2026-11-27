@@ -9,16 +9,14 @@ type ProcessStatusProps = {
 };
 
 export function ProcessStatus({ phase, fileName, error }: ProcessStatusProps) {
-  if (phase === "idle") {
+  if (phase === "idle" || phase === "ready") {
     return null;
   }
 
   const text =
     phase === "processing"
-      ? `Processing audio for ${fileName}.`
-      : phase === "ready"
-        ? `Audio ready for ${fileName}.`
-        : (error ?? "Could not process this video.");
+      ? `Processing ${fileName ?? "video"}.`
+      : (error ?? "Could not process this video.");
 
   return (
     <p
