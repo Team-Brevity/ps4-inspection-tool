@@ -5,6 +5,11 @@ import { useId, useRef, useState } from "react";
 type AttachmentBoxProps = {
   fileName: string | null;
   onFile: (file: File) => void;
+  accept?: string;
+  dropLabel?: string;
+  emptyHint?: string;
+  rejectText?: string;
+  allowFile?: (file: File) => boolean;
 };
 
 function isVideoFile(file: File): boolean {
@@ -14,7 +19,15 @@ function isVideoFile(file: File): boolean {
   return /\.(mp4|webm|mov|mkv|m4v|ogv|avi)$/i.test(file.name);
 }
 
-export function AttachmentBox({ fileName, onFile }: AttachmentBoxProps) {
+export function AttachmentBox({
+  fileName,
+  onFile,
+  accept = "video/*",
+  dropLabel = "Drop a video here, or click to choose a file",
+  emptyHint = "MP4, WebM, or MOV",
+  rejectText = "Choose a video file.",
+  allowFile = isVideoFile,
+}: AttachmentBoxProps) {
   const inputId = useId();
   const depth = useRef(0);
   const [dragOver, setDragOver] = useState(false);
@@ -25,8 +38,8 @@ export function AttachmentBox({ fileName, onFile }: AttachmentBoxProps) {
     if (!file) {
       return;
     }
-    if (!isVideoFile(file)) {
-      setRejectMessage("Choose a video file.");
+    if (!allowFile(file)) {
+      setRejectMessage(rejectText);
       return;
     }
     setRejectMessage(null);
@@ -68,7 +81,7 @@ export function AttachmentBox({ fileName, onFile }: AttachmentBoxProps) {
         <input
           id={inputId}
           type="file"
-          accept="video/*"
+          accept={accept}
           className="sr-only"
           onChange={(event) => {
             take(event.target.files);
@@ -76,10 +89,10 @@ export function AttachmentBox({ fileName, onFile }: AttachmentBoxProps) {
           }}
         />
         <span className="text-base font-medium text-zinc-950 dark:text-zinc-50">
-          Drop a video here, or click to choose a file
+          {dropLabel}
         </span>
         <span className="text-sm text-zinc-600 dark:text-zinc-400">
-          {fileName ?? "MP4, WebM, or MOV"}
+          {fileName ?? emptyHint}
         </span>
       </label>
       {rejectMessage ? (

@@ -1,3 +1,4 @@
+import { PdfToGemini } from "@/features/pdf-gemini/ui/pdf-to-gemini";
 import { VideoAudioCleanup } from "@/features/video-audio-cleanup/ui/video-audio-cleanup";
 
 export default function Home() {
@@ -14,6 +15,15 @@ export default function Home() {
           </p>
         </header>
         <VideoAudioCleanup />
+        <section className="flex flex-col gap-4 border-t border-zinc-200 pt-8 dark:border-zinc-800">
+          <h2 className="text-xl font-semibold tracking-tight">
+            Inspection PDF
+          </h2>
+          <p className="max-w-2xl text-base text-zinc-600 dark:text-zinc-400">
+            Upload a PDF. The server sends that file to Gemini.
+          </p>
+          <PdfToGemini />
+        </section>
       </main>
     </div>
   );
