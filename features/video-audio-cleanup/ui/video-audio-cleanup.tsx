@@ -86,7 +86,7 @@ export function VideoAudioCleanup() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <AttachmentBox fileName={fileName} onFile={onFile} />
       <ProcessStatus phase={phase} fileName={fileName} error={error} />
       {processedUrl && isBlurry !== null && variance !== null ? (

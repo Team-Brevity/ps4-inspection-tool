@@ -23,8 +23,8 @@ export function ProcessStatus({ phase, fileName, error }: ProcessStatusProps) {
       role={phase === "error" ? "alert" : "status"}
       className={`text-sm ${
         phase === "error"
-          ? "text-red-700 dark:text-red-400"
-          : "text-zinc-600 dark:text-zinc-400"
+          ? "text-red-700"
+          : "text-stone-600"
       }`}
     >
       {text}

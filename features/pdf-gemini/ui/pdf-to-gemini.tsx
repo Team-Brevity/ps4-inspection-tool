@@ -96,6 +96,7 @@ export function PdfToGemini() {
   return (
     <form
       className="flex flex-col gap-4"
+      aria-busy={phase === "sending"}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -113,17 +114,17 @@ export function PdfToGemini() {
       <button
         type="submit"
         disabled={file === null || phase === "sending"}
-        className="h-10 w-fit rounded-md bg-zinc-950 px-4 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-50 dark:text-zinc-950"
+        className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400"
       >
-        Send PDF
+        {phase === "sending" ? "Sending…" : "Send PDF"}
       </button>
       {status ? (
         <p
           role={phase === "error" ? "alert" : "status"}
           className={`text-sm ${
             phase === "error"
-              ? "text-red-700 dark:text-red-400"
-              : "text-zinc-600 dark:text-zinc-400"
+              ? "text-red-700"
+              : "text-stone-600"
           }`}
         >
           {status}
@@ -132,12 +133,12 @@ export function PdfToGemini() {
       {text ? (
         <section
           aria-label="Gemini reply"
-          className="rounded-md border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950"
+          className="max-h-80 overflow-y-auto rounded-md border border-stone-200 bg-white px-4 py-3"
         >
-          <h3 className="text-sm font-medium text-zinc-950 dark:text-zinc-50">
-            Gemini
+          <h3 className="text-sm font-medium text-stone-900">
+            Reply
           </h3>
-          <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-800 dark:text-zinc-200">
+          <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-800">
             {text}
           </p>
         </section>

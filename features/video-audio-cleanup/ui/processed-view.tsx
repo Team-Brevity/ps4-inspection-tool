@@ -18,14 +18,14 @@ export function ProcessedView({ url, isBlurry, variance }: ProcessedViewProps) {
         playsInline
         preload="metadata"
         aria-label="Processed video"
-        className="w-full bg-black"
+        className="w-full rounded-md bg-black"
       />
       <p
         role="status"
         className={`text-sm ${
           isBlurry
-            ? "text-amber-800 dark:text-amber-300"
-            : "text-zinc-600 dark:text-zinc-400"
+            ? "text-amber-800"
+            : "text-stone-600"
         }`}
       >
         {isBlurry ? "This video is blurry." : "This video is not blurry."}{" "}

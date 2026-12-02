@@ -72,10 +72,12 @@ export function AttachmentBox({
           setDragOver(false);
           take(event.dataTransfer.files);
         }}
-        className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed px-6 py-8 text-center focus-within:border-zinc-950 dark:focus-within:border-zinc-50 ${
+        className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border px-6 py-8 text-center focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-emerald-800 ${
           dragOver
-            ? "border-zinc-950 bg-zinc-100 dark:border-zinc-50 dark:bg-zinc-900"
-            : "border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950"
+            ? "border-solid border-emerald-800 bg-emerald-50"
+            : fileName
+              ? "border-solid border-emerald-800 bg-emerald-50"
+              : "border-dashed border-stone-200 bg-white"
         }`}
       >
         <input
@@ -88,15 +90,15 @@ export function AttachmentBox({
             event.target.value = "";
           }}
         />
-        <span className="text-base font-medium text-zinc-950 dark:text-zinc-50">
-          {dropLabel}
+        <span className="max-w-full truncate text-base font-medium text-stone-900">
+          {fileName ?? dropLabel}
         </span>
-        <span className="text-sm text-zinc-600 dark:text-zinc-400">
-          {fileName ?? emptyHint}
+        <span className="text-sm text-stone-600">
+          {fileName ? "Click or drop to replace" : emptyHint}
         </span>
       </label>
       {rejectMessage ? (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-red-700">
           {rejectMessage}
         </p>
       ) : null}
