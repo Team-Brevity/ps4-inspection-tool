@@ -12,7 +12,11 @@ function isPdfFile(file: File) {
   return /\.pdf$/i.test(file.name);
 }
 
-export function PdfToGemini() {
+type PdfToGeminiProps = {
+  videoReady: boolean;
+};
+
+export function PdfToGemini({ videoReady }: PdfToGeminiProps) {
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +34,7 @@ export function PdfToGemini() {
   }
 
   function submit() {
-    if (!file || phase === "sending") {
+    if (!file || phase === "sending" || !videoReady) {
       return;
     }
     const requestId = ++requestRef.current;
@@ -113,7 +117,7 @@ export function PdfToGemini() {
       />
       <button
         type="submit"
-        disabled={file === null || phase === "sending"}
+        disabled={file === null || phase === "sending" || !videoReady}
         className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400"
       >
         {phase === "sending" ? "Sending…" : "Send PDF"}

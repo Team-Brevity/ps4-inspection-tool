@@ -12,7 +12,11 @@ import { ProcessStatus } from "./process-status";
 
 type Phase = "idle" | "processing" | "ready" | "error";
 
-export function VideoAudioCleanup() {
+type VideoAudioCleanupProps = {
+  onReady: (ready: boolean) => void;
+};
+
+export function VideoAudioCleanup({ onReady }: VideoAudioCleanupProps) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -22,6 +26,12 @@ export function VideoAudioCleanup() {
   const jobRef = useRef(0);
   const stopRef = useRef<(() => void) | null>(null);
   const urlRef = useRef<string | null>(null);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+
+  useEffect(() => {
+    onReadyRef.current(phase === "ready");
+  }, [phase]);
 
   useEffect(() => {
     return () => {
