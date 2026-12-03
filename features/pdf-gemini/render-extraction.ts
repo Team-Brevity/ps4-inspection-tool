@@ -1,9 +1,9 @@
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
 import { cropBox, pageStatus } from "./crop-box";
 import type { Box, Extraction } from "./parse-extraction";
+import { CROP_SCALE, FLOORPLAN_SCALE } from "./render-scale";
 import type { PageRef } from "./source-page-refs";
 
-const SCALE = 3;
 const FULL_PAGE: Box = [0, 0, 1000, 1000];
 
 export type PdfSource = {
@@ -53,7 +53,7 @@ export async function renderExtraction(
         continue;
       }
       const page = await doc.getPage(pageNumber);
-      const viewport = page.getViewport({ scale: SCALE });
+      const viewport = page.getViewport({ scale: FLOORPLAN_SCALE });
       floorplans.push({
         sourceIndex: ref.sourceIndex,
         page: ref.page,
@@ -69,7 +69,7 @@ export async function renderExtraction(
         continue;
       }
       const page = await doc.getPage(group.page);
-      const viewport = page.getViewport({ scale: SCALE });
+      const viewport = page.getViewport({ scale: CROP_SCALE });
       for (const component of group.components) {
         const blob = await paintCrop(
           page,
@@ -96,7 +96,7 @@ export async function renderExtraction(
         continue;
       }
       const page = await doc.getPage(group.page);
-      const viewport = page.getViewport({ scale: SCALE });
+      const viewport = page.getViewport({ scale: CROP_SCALE });
       for (const detail of group.details) {
         const blob = await paintCrop(page, viewport, detail.bounding_box, notes);
         if (blob) {
@@ -121,6 +121,7 @@ export async function captureCrop(
   pdfBytes: Uint8Array,
   pageNumber: number,
   box: Box,
+  scale: number,
 ): Promise<Blob> {
   const doc = await loadPdfDocument(pdfBytes);
   try {
@@ -128,7 +129,7 @@ export async function captureCrop(
       throw new Error("Could not capture this page.");
     }
     const page = await doc.getPage(pageNumber);
-    const viewport = page.getViewport({ scale: SCALE });
+    const viewport = page.getViewport({ scale });
     const notes: string[] = [];
     const blob = await paintCrop(page, viewport, box, notes);
     if (!blob) {

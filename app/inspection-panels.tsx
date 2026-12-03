@@ -1,43 +1,246 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { AnalysisView } from "@/features/pdf-gemini/ui/analysis-view";
 import { ExtractionView } from "@/features/pdf-gemini/ui/extraction-view";
 import { PdfToGemini } from "@/features/pdf-gemini/ui/pdf-to-gemini";
 import type { CapturedExtraction } from "@/features/pdf-gemini/render-extraction";
-import { clearResults, screenForResults } from "@/features/pdf-gemini/view-state";
-import { VideoAudioCleanup } from "@/features/video-audio-cleanup/ui/video-audio-cleanup";
+import {
+  backFromAnalysis,
+  clearResults,
+  openAnalysis,
+  screenForResults,
+} from "@/features/pdf-gemini/view-state";
+import {
+  onVideoIdentityChange,
+  runVideoUpload,
+  shouldUploadVideo,
+  type UploadAttempt,
+  type VideoUploadRef,
+} from "@/features/pdf-gemini/video-upload";
+import {
+  VideoAudioCleanup,
+  type VideoSelection,
+} from "@/features/video-audio-cleanup/ui/video-audio-cleanup";
+
+type ReadyVideo = Extract<VideoSelection, { status: "ready" }>;
 
 export function InspectionPanels() {
   const [videoReady, setVideoReady] = useState(false);
+  const [readyVideo, setReadyVideo] = useState<ReadyVideo | null>(null);
+  const [upload, setUpload] = useState<VideoUploadRef | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [captured, setCaptured] = useState<CapturedExtraction | null>(null);
-  const screen = screenForResults(captured);
+  const [cached, setCached] = useState<CapturedExtraction | null>(null);
+  const [analysing, setAnalysing] = useState(false);
+  const uploadGeneration = useRef(0);
+  const uploading = useRef(false);
+  const uploadFailed = useRef(false);
+  const videoId = useRef<string | null>(null);
+  const uploadState = useRef(upload);
+  const readyState = useRef(readyVideo);
+  uploadState.current = upload;
+  readyState.current = readyVideo;
+
+  const listed = screenForResults(captured);
+  const screen =
+    analysing && listed.screen === "results" ? openAnalysis(listed.results) : listed;
+
+  async function reportDelete(name: string) {
+    const message = await deleteRemote(name);
+    if (message) {
+      setUploadError(message);
+    }
+  }
+
+  function handleVideo(next: VideoSelection) {
+    if (videoId.current !== next.id) {
+      uploadGeneration.current += 1;
+      uploading.current = false;
+      videoId.current = next.id;
+    }
+    const decision = onVideoIdentityChange(uploadState.current, next.id);
+    if (decision.deleteName) {
+      void reportDelete(decision.deleteName);
+    }
+    const ref =
+      decision.ref && next.status === "ready"
+        ? { ...decision.ref, isBlurry: next.isBlurry }
+        : decision.ref;
+    uploadState.current = ref;
+    setUpload(ref);
+    setReadyVideo(next.status === "ready" ? next : null);
+  }
+
+  function beginUpload() {
+    uploadFailed.current = false;
+    setUploadError(null);
+    const video = readyState.current;
+    if (
+      !video ||
+      uploading.current ||
+      !shouldUploadVideo(uploadState.current, video.id)
+    ) {
+      return;
+    }
+    const generation = uploadGeneration.current;
+    uploading.current = true;
+    void runVideoUpload(() => postVideo(video.blob, video.mimeType), {
+      isCancelled: () => generation !== uploadGeneration.current,
+      deleteFile: async (name) => {
+        await reportDelete(name);
+      },
+    })
+      .then((result) => {
+        if (generation !== uploadGeneration.current) {
+          return;
+        }
+        uploading.current = false;
+        if (!result.ok) {
+          if ("cancelled" in result && result.cancelled) {
+            return;
+          }
+          failUpload();
+          return;
+        }
+        setUpload({
+          videoId: video.id,
+          name: result.file.name,
+          uri: result.file.uri,
+          mimeType: result.file.mimeType,
+          isBlurry: video.isBlurry,
+        });
+      })
+      .catch(() => {
+        if (generation !== uploadGeneration.current) {
+          return;
+        }
+        uploading.current = false;
+        failUpload();
+      });
+  }
+
+  function failUpload() {
+    uploadFailed.current = true;
+    setUploadError("The video failed.");
+    setAnalysing(false);
+    setCaptured(clearResults());
+  }
+
+  function store(next: CapturedExtraction) {
+    setCached(next);
+    if (!uploadFailed.current) {
+      setCaptured(next);
+    }
+  }
+
+  function leaveAnalysis() {
+    if (screen.screen !== "analysis") {
+      return;
+    }
+    const previous = backFromAnalysis(screen.results);
+    setAnalysing(false);
+    setCaptured(previous.results);
+  }
 
   return (
     <>
       <div
-        hidden={screen.screen === "results"}
+        hidden={screen.screen !== "attach"}
         className="grid grid-cols-1 overflow-hidden rounded-md border border-stone-200 bg-white md:grid-cols-2"
       >
         <section className="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
           <h2 className="text-lg font-semibold tracking-tight">
             Inspection video
           </h2>
-          <VideoAudioCleanup onReady={setVideoReady} />
+          <VideoAudioCleanup onReady={setVideoReady} onVideo={handleVideo} />
         </section>
         <section className="flex min-w-0 flex-col gap-4 border-t border-stone-200 p-4 sm:p-6 md:border-t-0 md:border-l">
           <h2 className="text-lg font-semibold tracking-tight">
             Inspection PDF
           </h2>
-          <PdfToGemini videoReady={videoReady} onCaptured={setCaptured} />
+          <PdfToGemini
+            videoReady={videoReady}
+            cached={cached}
+            uploadError={uploadError}
+            onCaptured={store}
+            onAttachmentsChanged={() => setCached(null)}
+            onBeginUpload={beginUpload}
+          />
         </section>
       </div>
       {screen.screen === "results" ? (
         <ExtractionView
           captured={screen.results}
-          onBack={() => setCaptured(clearResults())}
-          onChange={setCaptured}
+          onBack={() => {
+            setAnalysing(false);
+            setCaptured(clearResults());
+          }}
+          onChange={store}
+          onFinalise={() => setAnalysing(true)}
+        />
+      ) : null}
+      {screen.screen === "analysis" ? (
+        <AnalysisView
+          captured={screen.results}
+          upload={upload}
+          onBack={leaveAnalysis}
         />
       ) : null}
     </>
   );
+}
+
+async function postVideo(blob: Blob, mimeType: string): Promise<UploadAttempt> {
+  try {
+    const body = new FormData();
+    body.set(
+      "file",
+      new File([blob], "inspection.mp4", { type: mimeType || "video/mp4" }),
+    );
+    const response = await fetch("/api/gemini/files", { method: "POST", body });
+    const payload: unknown = await response.json().catch(() => null);
+    const record =
+      payload && typeof payload === "object"
+        ? (payload as Record<string, unknown>)
+        : {};
+    const name = typeof record.name === "string" ? record.name : null;
+    const uri = typeof record.uri === "string" ? record.uri : null;
+    const type = typeof record.mimeType === "string" ? record.mimeType : mimeType;
+    const error =
+      typeof record.error === "string" ? record.error : "Could not upload this video.";
+    if (!response.ok || !name || !uri) {
+      return { ok: false, name, error };
+    }
+    return { ok: true, file: { name, uri, mimeType: type || "video/mp4" } };
+  } catch (caught: unknown) {
+    return {
+      ok: false,
+      name: null,
+      error: caught instanceof Error ? caught.message : "Could not upload this video.",
+    };
+  }
+}
+
+async function deleteRemote(name: string) {
+  try {
+    const response = await fetch(
+      `/api/gemini/files?name=${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    );
+    if (!response.ok) {
+      const payload: unknown = await response.json().catch(() => null);
+      const message =
+        payload &&
+        typeof payload === "object" &&
+        "error" in payload &&
+        typeof payload.error === "string"
+          ? payload.error
+          : "Could not delete the previous video.";
+      return message;
+    }
+    return null;
+  } catch {
+    return "Could not delete the previous video.";
+  }
 }

@@ -6,17 +6,29 @@ import {
   FinishVideoAborted,
   finishVideo,
 } from "../video/finish-video";
+import { videoIdentity } from "@/features/pdf-gemini/video-upload";
 import { AttachmentBox } from "./attachment-box";
 import { ProcessedView } from "./processed-view";
 import { ProcessStatus } from "./process-status";
 
 type Phase = "idle" | "processing" | "ready" | "error";
 
+export type VideoSelection =
+  | { status: "processing"; id: string }
+  | {
+      status: "ready";
+      id: string;
+      blob: Blob;
+      mimeType: string;
+      isBlurry: boolean;
+    };
+
 type VideoAudioCleanupProps = {
   onReady: (ready: boolean) => void;
+  onVideo: (video: VideoSelection) => void;
 };
 
-export function VideoAudioCleanup({ onReady }: VideoAudioCleanupProps) {
+export function VideoAudioCleanup({ onReady, onVideo }: VideoAudioCleanupProps) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +39,9 @@ export function VideoAudioCleanup({ onReady }: VideoAudioCleanupProps) {
   const stopRef = useRef<(() => void) | null>(null);
   const urlRef = useRef<string | null>(null);
   const onReadyRef = useRef(onReady);
+  const onVideoRef = useRef(onVideo);
   onReadyRef.current = onReady;
+  onVideoRef.current = onVideo;
 
   useEffect(() => {
     onReadyRef.current(phase === "ready");
@@ -44,6 +58,8 @@ export function VideoAudioCleanup({ onReady }: VideoAudioCleanupProps) {
   }, []);
 
   function onFile(file: File) {
+    const id = videoIdentity(file);
+    onVideoRef.current({ status: "processing", id });
     const job = ++jobRef.current;
     stopRef.current?.();
     stopRef.current = null;
@@ -77,6 +93,13 @@ export function VideoAudioCleanup({ onReady }: VideoAudioCleanupProps) {
         setProcessedUrl(url);
         setIsBlurry(result.isBlurry);
         setVariance(result.variance);
+        onVideoRef.current({
+          status: "ready",
+          id,
+          blob: result.blob,
+          mimeType: result.blob.type || "video/mp4",
+          isBlurry: result.isBlurry,
+        });
         setPhase("ready");
       })
       .catch((caught: unknown) => {

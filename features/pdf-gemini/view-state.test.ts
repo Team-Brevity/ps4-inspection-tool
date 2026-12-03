@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clearResults, screenForResults } from "./view-state";
+import {
+  backFromAnalysis,
+  clearResults,
+  openAnalysis,
+  screenForResults,
+} from "./view-state";
 
 describe("screenForResults", () => {
   it("shows the attachment page when there are no results", () => {
@@ -19,5 +24,15 @@ describe("screenForResults", () => {
     const cleared = clearResults();
     assert.equal(cleared, null);
     assert.deepEqual(screenForResults(cleared), { screen: "attach" });
+  });
+
+  it("opens analysis from the current results and back returns to them", () => {
+    const results = { floorplans: [{ page: 2 }] };
+    const analysis = openAnalysis(results);
+    assert.deepEqual(analysis, { screen: "analysis", results });
+    assert.deepEqual(backFromAnalysis(analysis.results), {
+      screen: "results",
+      results,
+    });
   });
 });

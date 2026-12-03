@@ -10,17 +10,33 @@ import {
   type CapturedExtraction,
   type PdfSource,
 } from "../render-extraction";
-import { addPdfFiles, isPdfFile, removePdfFile } from "../select-pdfs";
+import {
+  addPdfFiles,
+  attachmentsChanged,
+  isPdfFile,
+  removePdfFile,
+} from "../select-pdfs";
 import { sourcePageRefs } from "../source-page-refs";
 
 type Phase = "idle" | "sending" | "ready" | "error";
 
 type PdfToGeminiProps = {
   videoReady: boolean;
+  cached: CapturedExtraction | null;
+  uploadError: string | null;
   onCaptured: (captured: CapturedExtraction) => void;
+  onAttachmentsChanged: () => void;
+  onBeginUpload: () => void;
 };
 
-export function PdfToGemini({ videoReady, onCaptured }: PdfToGeminiProps) {
+export function PdfToGemini({
+  videoReady,
+  cached,
+  uploadError,
+  onCaptured,
+  onAttachmentsChanged,
+  onBeginUpload,
+}: PdfToGeminiProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +53,9 @@ export function PdfToGemini({ videoReady, onCaptured }: PdfToGeminiProps) {
   function onFiles(incoming: File[]) {
     resetRequest();
     const next = addPdfFiles(files, incoming, isPdfFile);
+    if (attachmentsChanged(files, next.files)) {
+      onAttachmentsChanged();
+    }
     setFiles(next.files);
     setError(
       next.error === "limit"
@@ -52,11 +71,18 @@ export function PdfToGemini({ videoReady, onCaptured }: PdfToGeminiProps) {
 
   function removeAt(index: number) {
     resetRequest();
+    onAttachmentsChanged();
     setFiles((current) => removePdfFile(current, index));
   }
 
   function submit() {
     if (files.length === 0 || phase === "sending" || !videoReady) {
+      return;
+    }
+    onBeginUpload();
+    if (cached) {
+      onCaptured(cached);
+      setPhase("ready");
       return;
     }
     const requestId = ++requestRef.current;
@@ -209,6 +235,11 @@ export function PdfToGemini({ videoReady, onCaptured }: PdfToGeminiProps) {
       >
         {phase === "sending" ? "Sending…" : "Send PDF"}
       </button>
+      {uploadError ? (
+        <p role="alert" className="text-sm text-red-700">
+          {uploadError}
+        </p>
+      ) : null}
       {status ? (
         <p
           role={phase === "error" ? "alert" : "status"}

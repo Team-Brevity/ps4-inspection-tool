@@ -35,6 +35,16 @@ export function removePdfFile<T>(files: readonly T[], index: number): T[] {
   return files.filter((_, itemIndex) => itemIndex !== index);
 }
 
+export function attachmentsChanged<T>(
+  before: readonly T[],
+  after: readonly T[],
+): boolean {
+  return (
+    before.length !== after.length ||
+    after.some((file, index) => file !== before[index])
+  );
+}
+
 export function isPdfFile(file: { name: string; type: string }): boolean {
   if (file.type === "application/pdf") {
     return true;

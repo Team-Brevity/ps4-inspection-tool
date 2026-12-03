@@ -11,6 +11,8 @@ import {
   type CapturedImage,
   type PdfSource,
 } from "../render-extraction";
+import { renderScale } from "../render-scale";
+import { withSourceName } from "../source-label";
 import type { CropSelection } from "./crop-dialog";
 
 const CropDialog = dynamic(
@@ -32,21 +34,19 @@ function withUrls(items: CapturedImage[]): ShownImage[] {
 }
 
 function withFile(sources: PdfSource[], item: ShownImage, label: string): string {
-  if (sources.length < 2) {
-    return label;
-  }
-  const fileName = sources[item.sourceIndex]?.name;
-  return fileName ? `${label}, ${fileName}` : label;
+  return withSourceName(label, sources[item.sourceIndex]?.name, sources.length);
 }
 
 export function ExtractionView({
   captured,
   onBack,
   onChange,
+  onFinalise,
 }: {
   captured: CapturedExtraction;
   onBack: () => void;
   onChange: (captured: CapturedExtraction) => void;
+  onFinalise: () => void;
 }) {
   const backRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
@@ -87,7 +87,14 @@ export function ExtractionView({
     if (!source) {
       throw new Error("Could not capture this page.");
     }
-    const blob = await captureCrop(source.data, selection.page, selection.box);
+    const group =
+      target.mode === "replace" ? target.group : (selection.group ?? "drawings");
+    const blob = await captureCrop(
+      source.data,
+      selection.page,
+      selection.box,
+      renderScale(group),
+    );
     const image: CapturedImage = {
       sourceIndex: selection.sourceIndex,
       page: selection.page,
@@ -126,6 +133,13 @@ export function ExtractionView({
             className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
           >
             Add Component
+          </button>
+          <button
+            type="button"
+            onClick={onFinalise}
+            className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+          >
+            Finalise
           </button>
           <button
             ref={backRef}

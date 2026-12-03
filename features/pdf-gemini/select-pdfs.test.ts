@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addPdfFiles, removePdfFile } from "./select-pdfs";
+import { addPdfFiles, attachmentsChanged, removePdfFile } from "./select-pdfs";
 
 type Named = { name: string };
 
@@ -66,5 +66,27 @@ describe("removePdfFile", () => {
       removePdfFile([a, b, c], 1).map((file) => file.name),
       ["a.pdf", "c.pdf"],
     );
+  });
+});
+
+describe("attachmentsChanged", () => {
+  it("is false when the same file objects stay in the same order", () => {
+    assert.equal(attachmentsChanged([a, b], [a, b]), false);
+  });
+
+  it("is true when a file is added or removed", () => {
+    assert.equal(attachmentsChanged([a], [a, b]), true);
+    assert.equal(attachmentsChanged([a, b], [a]), true);
+  });
+
+  it("is true when a file object is replaced", () => {
+    const copy = { name: "a.pdf" };
+    assert.equal(attachmentsChanged([a], [copy]), true);
+  });
+
+  it("is false when a rejected add copies the same file objects", () => {
+    const current = [a, b, c];
+    const rejected = addPdfFiles(current, [d], isPdf);
+    assert.equal(attachmentsChanged(current, rejected.files), false);
   });
 });
