@@ -1,14 +1,17 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { AttachmentBox } from "@/features/video-audio-cleanup/ui/attachment-box";
 import { mergePdfs } from "../merge-pdfs";
 import { ExtractionParseError, parseExtraction } from "../parse-extraction";
 import {
   renderExtraction,
   type CapturedExtraction,
+  type PdfSource,
 } from "../render-extraction";
 import { addPdfFiles, isPdfFile, removePdfFile } from "../select-pdfs";
+import { sourcePageRefs } from "../source-page-refs";
 
 type Phase = "idle" | "sending" | "ready" | "error";
 
@@ -73,7 +76,16 @@ export function PdfToGemini({ videoReady, onCaptured }: PdfToGeminiProps) {
         if (requestId !== requestRef.current || abort.signal.aborted) {
           return;
         }
-        const merged = await mergePdfs(parts);
+        const sources: PdfSource[] = selected.map((file, index) => ({
+          name: file.name,
+          data: new Uint8Array(parts[index]),
+        }));
+        const pageCounts: number[] = [];
+        for (const source of sources) {
+          const loaded = await PDFDocument.load(source.data.slice());
+          pageCounts.push(loaded.getPageCount());
+        }
+        const merged = await mergePdfs(sources.map((source) => source.data.slice()));
         const body = new FormData();
         body.set(
           "file",
@@ -121,11 +133,15 @@ export function PdfToGemini({ videoReady, onCaptured }: PdfToGeminiProps) {
           );
           return;
         }
-        const captured = await renderExtraction(merged, extraction);
+        const captured = await renderExtraction(
+          merged,
+          extraction,
+          sourcePageRefs(pageCounts),
+        );
         if (requestId !== requestRef.current || abort.signal.aborted) {
           return;
         }
-        onCaptured(captured);
+        onCaptured({ ...captured, sources });
         setPhase("ready");
       } catch (caught: unknown) {
         if (requestId !== requestRef.current || abort.signal.aborted) {

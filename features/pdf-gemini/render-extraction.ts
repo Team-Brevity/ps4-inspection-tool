@@ -1,29 +1,44 @@
-import type { PDFPageProxy, PageViewport } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
 import { cropBox, pageStatus } from "./crop-box";
 import type { Box, Extraction } from "./parse-extraction";
+import type { PageRef } from "./source-page-refs";
 
 const SCALE = 3;
+const FULL_PAGE: Box = [0, 0, 1000, 1000];
+
+export type PdfSource = {
+  name: string;
+  data: Uint8Array;
+};
 
 export type CapturedImage = {
+  sourceIndex: number;
   page: number;
+  box: Box;
   name?: string;
   blob: Blob;
 };
 
 export type CapturedExtraction = {
+  sources: PdfSource[];
   floorplans: CapturedImage[];
   drawings: CapturedImage[];
   details: CapturedImage[];
   notes: string[];
 };
 
+export async function loadPdfDocument(data: Uint8Array): Promise<PDFDocumentProxy> {
+  const pdfjs = await import("pdfjs-dist");
+  pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  return pdfjs.getDocument({ data: data.slice() }).promise;
+}
+
 export async function renderExtraction(
   pdfBytes: Uint8Array,
   extraction: Extraction,
-): Promise<CapturedExtraction> {
-  const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-  const doc = await pdfjs.getDocument({ data: pdfBytes.slice() }).promise;
+  pageRefs: readonly PageRef[],
+): Promise<Omit<CapturedExtraction, "sources">> {
+  const doc = await loadPdfDocument(pdfBytes);
   const notes: string[] = [];
   const floorplans: CapturedImage[] = [];
   const drawings: CapturedImage[] = [];
@@ -31,20 +46,24 @@ export async function renderExtraction(
 
   try {
     for (const pageNumber of extraction.floorplan) {
-      if (pageStatus(pageNumber, doc.numPages) === "skip") {
+      const ref = keptRef(pageNumber, doc.numPages, pageRefs);
+      if (!ref) {
         notes.push(`Skipped floorplan page ${pageNumber}.`);
         continue;
       }
       const page = await doc.getPage(pageNumber);
       const viewport = page.getViewport({ scale: SCALE });
       floorplans.push({
-        page: pageNumber,
+        sourceIndex: ref.sourceIndex,
+        page: ref.page,
+        box: FULL_PAGE,
         blob: await paint(page, viewport, viewport.width, viewport.height),
       });
     }
 
     for (const group of extraction.component_drawings) {
-      if (pageStatus(group.page, doc.numPages) === "skip") {
+      const ref = keptRef(group.page, doc.numPages, pageRefs);
+      if (!ref) {
         notes.push(`Skipped component drawings on page ${group.page}.`);
         continue;
       }
@@ -59,7 +78,9 @@ export async function renderExtraction(
         );
         if (blob) {
           drawings.push({
-            page: group.page,
+            sourceIndex: ref.sourceIndex,
+            page: ref.page,
+            box: component.bounding_box,
             name: component.name,
             blob,
           });
@@ -68,7 +89,8 @@ export async function renderExtraction(
     }
 
     for (const group of extraction.component_details) {
-      if (pageStatus(group.page, doc.numPages) === "skip") {
+      const ref = keptRef(group.page, doc.numPages, pageRefs);
+      if (!ref) {
         notes.push(`Skipped component details on page ${group.page}.`);
         continue;
       }
@@ -77,7 +99,12 @@ export async function renderExtraction(
       for (const detail of group.details) {
         const blob = await paintCrop(page, viewport, detail.bounding_box, notes);
         if (blob) {
-          details.push({ page: group.page, blob });
+          details.push({
+            sourceIndex: ref.sourceIndex,
+            page: ref.page,
+            box: detail.bounding_box,
+            blob,
+          });
         }
       }
     }
@@ -86,6 +113,40 @@ export async function renderExtraction(
   }
 
   return { floorplans, drawings, details, notes };
+}
+
+export async function captureCrop(
+  pdfBytes: Uint8Array,
+  pageNumber: number,
+  box: Box,
+): Promise<Blob> {
+  const doc = await loadPdfDocument(pdfBytes);
+  try {
+    if (pageStatus(pageNumber, doc.numPages) === "skip") {
+      throw new Error("Could not capture this page.");
+    }
+    const page = await doc.getPage(pageNumber);
+    const viewport = page.getViewport({ scale: SCALE });
+    const notes: string[] = [];
+    const blob = await paintCrop(page, viewport, box, notes);
+    if (!blob) {
+      throw new Error(notes[0] ?? "Could not capture this page.");
+    }
+    return blob;
+  } finally {
+    await doc.cleanup();
+  }
+}
+
+function keptRef(
+  pageNumber: number,
+  numPages: number,
+  pageRefs: readonly PageRef[],
+): PageRef | undefined {
+  if (pageStatus(pageNumber, numPages) === "skip") {
+    return undefined;
+  }
+  return pageRefs[pageNumber - 1];
 }
 
 async function paintCrop(

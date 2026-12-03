@@ -1,9 +1,27 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef } from "react";
-import type { CapturedExtraction, CapturedImage } from "../render-extraction";
+import dynamic from "next/dynamic";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { applyCrop, type ImageGroup } from "../apply-crop";
+import type { Box } from "../parse-extraction";
+import {
+  captureCrop,
+  type CapturedExtraction,
+  type CapturedImage,
+  type PdfSource,
+} from "../render-extraction";
+import type { CropSelection } from "./crop-dialog";
+
+const CropDialog = dynamic(
+  () => import("./crop-dialog").then((mod) => mod.CropDialog),
+  { ssr: false },
+);
 
 type ShownImage = CapturedImage & { url: string };
+
+type CropTarget =
+  | { mode: "add" }
+  | { mode: "replace"; group: ImageGroup; index: number };
 
 function withUrls(items: CapturedImage[]): ShownImage[] {
   return items.map((item) => ({
@@ -12,15 +30,26 @@ function withUrls(items: CapturedImage[]): ShownImage[] {
   }));
 }
 
+function withFile(sources: PdfSource[], item: ShownImage, label: string): string {
+  if (sources.length < 2) {
+    return label;
+  }
+  const fileName = sources[item.sourceIndex]?.name;
+  return fileName ? `${label}, ${fileName}` : label;
+}
+
 export function ExtractionView({
   captured,
   onBack,
+  onChange,
 }: {
   captured: CapturedExtraction;
   onBack: () => void;
+  onChange: (captured: CapturedExtraction) => void;
 }) {
   const backRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
+  const [target, setTarget] = useState<CropTarget | null>(null);
   const images = useMemo(
     () => ({
       floorplans: withUrls(captured.floorplans),
@@ -44,20 +73,60 @@ export function ExtractionView({
     };
   }, [images]);
 
+  const initial = target ? initialCrop(captured, target) : null;
+
+  async function confirm(selection: CropSelection) {
+    if (!target) {
+      return;
+    }
+    const source = captured.sources[selection.sourceIndex];
+    if (!source) {
+      throw new Error("Could not capture this page.");
+    }
+    const blob = await captureCrop(source.data, selection.page, selection.box);
+    const image: CapturedImage = {
+      sourceIndex: selection.sourceIndex,
+      page: selection.page,
+      box: selection.box,
+      blob,
+      name: selection.name,
+    };
+    onChange(
+      target.mode === "add"
+        ? applyCrop(captured, { mode: "add", image })
+        : applyCrop(captured, {
+            mode: "replace",
+            group: target.group,
+            index: target.index,
+            image,
+          }),
+    );
+    setTarget(null);
+  }
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-8">
       <div className="flex items-center justify-between gap-4">
         <h2 id={headingId} className="text-lg font-semibold tracking-tight">
           Extraction
         </h2>
-        <button
-          ref={backRef}
-          type="button"
-          onClick={onBack}
-          className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
-        >
-          Back
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setTarget({ mode: "add" })}
+            className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+          >
+            Add Component
+          </button>
+          <button
+            ref={backRef}
+            type="button"
+            onClick={onBack}
+            className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+          >
+            Back
+          </button>
+        </div>
       </div>
       {captured.notes.length > 0 ? (
         <ul className="flex flex-col gap-1 text-sm text-stone-600">
@@ -69,30 +138,77 @@ export function ExtractionView({
       <ImageGroup
         title="Floorplans"
         items={images.floorplans}
+        sources={captured.sources}
         label={(item) => `Page ${item.page}`}
+        onAdjust={(index) =>
+          setTarget({ mode: "replace", group: "floorplans", index })
+        }
       />
       <ImageGroup
         title="Component drawings"
         items={images.drawings}
+        sources={captured.sources}
         label={(item) => `${item.name ?? "Component"}, page ${item.page}`}
+        onAdjust={(index) =>
+          setTarget({ mode: "replace", group: "drawings", index })
+        }
       />
       <ImageGroup
         title="Component details"
         items={images.details}
+        sources={captured.sources}
         label={(item) => `Page ${item.page}`}
+        onAdjust={(index) =>
+          setTarget({ mode: "replace", group: "details", index })
+        }
       />
+      {target && initial ? (
+        <CropDialog
+          key={cropKey(target)}
+          sources={captured.sources}
+          mode={target.mode}
+          initial={initial}
+          onClose={() => setTarget(null)}
+          onConfirm={confirm}
+        />
+      ) : null}
     </section>
   );
+}
+
+function cropKey(target: CropTarget): string {
+  if (target.mode === "add") {
+    return "add";
+  }
+  return `${target.group}-${target.index}`;
+}
+
+function initialCrop(
+  captured: CapturedExtraction,
+  target: CropTarget,
+): { sourceIndex: number; page: number; box: Box | null } {
+  if (target.mode === "add") {
+    return { sourceIndex: 0, page: 1, box: null };
+  }
+  const item = captured[target.group][target.index];
+  if (!item) {
+    return { sourceIndex: 0, page: 1, box: null };
+  }
+  return { sourceIndex: item.sourceIndex, page: item.page, box: item.box };
 }
 
 function ImageGroup({
   title,
   items,
+  sources,
   label,
+  onAdjust,
 }: {
   title: string;
   items: ShownImage[];
+  sources: PdfSource[];
   label: (item: ShownImage) => string;
+  onAdjust: (index: number) => void;
 }) {
   return (
     <section className="flex flex-col gap-4">
@@ -101,8 +217,8 @@ function ImageGroup({
         <p className="text-sm text-stone-600">None.</p>
       ) : (
         <ul className="flex flex-col gap-4">
-          {items.map((item) => {
-            const caption = label(item);
+          {items.map((item, index) => {
+            const caption = withFile(sources, item, label(item));
             return (
               <li key={item.url} className="flex flex-col gap-2">
                 <p className="text-sm font-medium text-stone-800">{caption}</p>
@@ -113,6 +229,14 @@ function ImageGroup({
                   alt={caption}
                   className="max-w-full rounded-md border border-stone-200 bg-white"
                 />
+                <button
+                  type="button"
+                  onClick={() => onAdjust(index)}
+                  className="h-10 self-start rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+                >
+                  Adjust image
+                  <span className="sr-only"> {caption}</span>
+                </button>
               </li>
             );
           })}

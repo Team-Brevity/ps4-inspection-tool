@@ -35,6 +35,7 @@ export function InspectionPanels() {
         <ExtractionView
           captured={screen.results}
           onBack={() => setCaptured(clearResults())}
+          onChange={setCaptured}
         />
       ) : null}
     </>

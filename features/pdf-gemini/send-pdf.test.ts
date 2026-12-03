@@ -33,7 +33,7 @@ describe("readGeminiConfig", () => {
     try {
       const loaded = readGeminiConfig();
       assert.equal(loaded.thinkingLevel, "minimal");
-      assert.equal(loaded.mediaResolution, "low");
+      assert.equal(loaded.mediaResolution, "medium");
     } finally {
       for (const [name, value] of Object.entries(previous)) {
         if (value === undefined) {
