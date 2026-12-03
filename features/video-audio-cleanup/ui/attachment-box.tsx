@@ -4,7 +4,10 @@ import { useId, useRef, useState } from "react";
 
 type AttachmentBoxProps = {
   fileName: string | null;
-  onFile: (file: File) => void;
+  onFile?: (file: File) => void;
+  multiple?: boolean;
+  fileCount?: number;
+  onFiles?: (files: File[]) => void;
   accept?: string;
   dropLabel?: string;
   emptyHint?: string;
@@ -22,6 +25,9 @@ function isVideoFile(file: File): boolean {
 export function AttachmentBox({
   fileName,
   onFile,
+  multiple = false,
+  fileCount = 0,
+  onFiles,
   accept = "video/*",
   dropLabel = "Drop a video here, or click to choose a file",
   emptyHint = "MP4, WebM, or MOV",
@@ -34,7 +40,15 @@ export function AttachmentBox({
   const [rejectMessage, setRejectMessage] = useState<string | null>(null);
 
   function take(list: FileList | null) {
-    const file = list?.[0];
+    if (!list || list.length === 0) {
+      return;
+    }
+    if (multiple && onFiles) {
+      setRejectMessage(null);
+      onFiles(Array.from(list));
+      return;
+    }
+    const file = list[0];
     if (!file) {
       return;
     }
@@ -43,7 +57,7 @@ export function AttachmentBox({
       return;
     }
     setRejectMessage(null);
-    onFile(file);
+    onFile?.(file);
   }
 
   return (
@@ -75,7 +89,7 @@ export function AttachmentBox({
         className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border px-6 py-8 text-center focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-emerald-800 ${
           dragOver
             ? "border-solid border-emerald-800 bg-emerald-50"
-            : fileName
+            : fileName || fileCount > 0
               ? "border-solid border-emerald-800 bg-emerald-50"
               : "border-dashed border-stone-200 bg-white"
         }`}
@@ -84,6 +98,7 @@ export function AttachmentBox({
           id={inputId}
           type="file"
           accept={accept}
+          multiple={multiple}
           className="sr-only"
           onChange={(event) => {
             take(event.target.files);
@@ -91,10 +106,16 @@ export function AttachmentBox({
           }}
         />
         <span className="max-w-full truncate text-base font-medium text-stone-900">
-          {fileName ?? dropLabel}
+          {fileCount > 0
+            ? `${fileCount} PDF${fileCount === 1 ? "" : "s"} attached`
+            : (fileName ?? dropLabel)}
         </span>
         <span className="text-sm text-stone-600">
-          {fileName ? "Click or drop to replace" : emptyHint}
+          {fileCount > 0
+            ? "Click or drop to add"
+            : fileName
+              ? "Click or drop to replace"
+              : emptyHint}
         </span>
       </label>
       {rejectMessage ? (

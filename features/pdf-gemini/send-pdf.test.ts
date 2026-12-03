@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { GeminiRequestError, type GeminiConfig } from "./gemini-config";
+import { USER_PROMPT, sendPdfToGemini } from "./send-pdf";
+
+const config: GeminiConfig = {
+  apiKey: "secret-key",
+  model: "gemini-3.5-flash",
+  apiBase: "https://generativelanguage.googleapis.com",
+  apiVersion: "v1beta",
+};
+
+const pdf = new Uint8Array([37, 80, 68, 70, 45, 1, 2, 255]);
+
+describe("sendPdfToGemini", () => {
+  it("sends the PDF inline with both prompts and does not store the call", async () => {
+    const seen: { body: Record<string, unknown> | null } = { body: null };
+    const text = await sendPdfToGemini(pdf, "Extract the components.", {
+      config,
+      fetchImpl: async (url, init) => {
+        assert.equal(
+          String(url),
+          "https://generativelanguage.googleapis.com/v1beta/interactions",
+        );
+        seen.body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ output_text: "{\"floorplan\":[]}" });
+      },
+    });
+
+    assert.equal(text, "{\"floorplan\":[]}");
+    assert.equal(seen.body?.store, false);
+    assert.equal(seen.body?.model, config.model);
+    assert.equal(seen.body?.system_instruction, "Extract the components.");
+    const input = seen.body?.input as {
+      type: string;
+      data?: string;
+      mime_type?: string;
+      text?: string;
+    }[];
+    assert.equal(input[0]?.type, "document");
+    assert.equal(input[0]?.mime_type, "application/pdf");
+    assert.equal(input[0]?.data, Buffer.from(pdf).toString("base64"));
+    assert.equal(input[1]?.type, "text");
+    assert.equal(input[1]?.text, USER_PROMPT);
+  });
+
+  it("throws before fetch when the system prompt is blank", async () => {
+    let called = false;
+    await assert.rejects(
+      () =>
+        sendPdfToGemini(pdf, "  \n", {
+          config,
+          fetchImpl: async () => {
+            called = true;
+            return Response.json({ output_text: "nope" });
+          },
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof GeminiRequestError);
+        assert.match(error.message, /prompts\/extract-component\.md/);
+        return true;
+      },
+    );
+    assert.equal(called, false);
+  });
+
+  it("throws the Gemini error message", async () => {
+    await assert.rejects(
+      () =>
+        sendPdfToGemini(pdf, "Extract.", {
+          config,
+          fetchImpl: async () =>
+            Response.json(
+              { error: { message: `nope ${config.apiKey}` } },
+              { status: 400 },
+            ),
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof GeminiRequestError);
+        assert.match(error.message, /nope/);
+        assert.equal(error.message.includes(config.apiKey), false);
+        return true;
+      },
+    );
+  });
+
+  it("throws when the body has no text", async () => {
+    await assert.rejects(
+      () =>
+        sendPdfToGemini(pdf, "Extract.", {
+          config,
+          fetchImpl: async () => Response.json({ status: "completed", outputs: [] }),
+        }),
+      /no text/,
+    );
+  });
+});

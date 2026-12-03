@@ -13,7 +13,6 @@ export type GeminiConfig = {
   model: string;
   apiBase: string;
   apiVersion: string;
-  prompt: string;
 };
 
 const FIELDS = [
@@ -21,7 +20,6 @@ const FIELDS = [
   "GEMINI_MODEL",
   "GEMINI_API_BASE",
   "GEMINI_API_VERSION",
-  "GEMINI_PROMPT",
 ] as const;
 
 export function readGeminiConfig(): GeminiConfig {
@@ -61,6 +59,5 @@ export function readGeminiConfig(): GeminiConfig {
     model: process.env.GEMINI_MODEL!.trim(),
     apiBase,
     apiVersion,
-    prompt: process.env.GEMINI_PROMPT!.trim(),
   };
 }

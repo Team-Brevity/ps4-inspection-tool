@@ -2,55 +2,90 @@
 
 import { useRef, useState } from "react";
 import { AttachmentBox } from "@/features/video-audio-cleanup/ui/attachment-box";
+import { mergePdfs } from "../merge-pdfs";
+import { ExtractionParseError, parseExtraction } from "../parse-extraction";
+import {
+  renderExtraction,
+  type CapturedExtraction,
+} from "../render-extraction";
+import { addPdfFiles, isPdfFile, removePdfFile } from "../select-pdfs";
 
 type Phase = "idle" | "sending" | "ready" | "error";
 
-function isPdfFile(file: File) {
-  if (file.type === "application/pdf") {
-    return true;
-  }
-  return /\.pdf$/i.test(file.name);
-}
-
 type PdfToGeminiProps = {
   videoReady: boolean;
+  onCaptured: (captured: CapturedExtraction) => void;
 };
 
-export function PdfToGemini({ videoReady }: PdfToGeminiProps) {
-  const [file, setFile] = useState<File | null>(null);
+export function PdfToGemini({ videoReady, onCaptured }: PdfToGeminiProps) {
+  const [files, setFiles] = useState<File[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState<string | null>(null);
   const requestRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
-  function onFile(next: File) {
+  function resetRequest() {
     abortRef.current?.abort();
     requestRef.current += 1;
-    setFile(next);
-    setText(null);
     setError(null);
     setPhase("idle");
   }
 
+  function onFiles(incoming: File[]) {
+    resetRequest();
+    const next = addPdfFiles(files, incoming, isPdfFile);
+    setFiles(next.files);
+    setError(
+      next.error === "limit"
+        ? "Only 3 PDFs can be attached."
+        : next.error === "type"
+          ? "Choose a PDF file."
+          : null,
+    );
+    if (next.error) {
+      setPhase("error");
+    }
+  }
+
+  function removeAt(index: number) {
+    resetRequest();
+    setFiles((current) => removePdfFile(current, index));
+  }
+
   function submit() {
-    if (!file || phase === "sending" || !videoReady) {
+    if (files.length === 0 || phase === "sending" || !videoReady) {
       return;
     }
     const requestId = ++requestRef.current;
     abortRef.current?.abort();
     const abort = new AbortController();
     abortRef.current = abort;
+    const selected = files;
 
-    setText(null);
     setError(null);
     setPhase("sending");
 
-    const body = new FormData();
-    body.set("file", file);
-
-    void fetch("/api/gemini", { method: "POST", body, signal: abort.signal })
-      .then(async (response) => {
+    void (async () => {
+      try {
+        const parts = await Promise.all(
+          selected.map((file) => file.arrayBuffer()),
+        );
+        if (requestId !== requestRef.current || abort.signal.aborted) {
+          return;
+        }
+        const merged = await mergePdfs(parts);
+        const body = new FormData();
+        body.set(
+          "file",
+          new File([new Uint8Array(merged)], "merged.pdf", {
+            type: "application/pdf",
+          }),
+        );
+        const response = await fetch("/api/gemini", {
+          method: "POST",
+          body,
+          signal: abort.signal,
+        });
         const payload: unknown = await response.json();
         if (requestId !== requestRef.current) {
           return;
@@ -70,29 +105,43 @@ export function PdfToGemini({ videoReady }: PdfToGeminiProps) {
             ? payload.text
             : null;
         if (!response.ok || !reply) {
-          setText(null);
           setPhase("error");
           setError(message ?? "Could not send this PDF.");
           return;
         }
-        setText(reply);
-        setPhase("ready");
-      })
-      .catch((caught: unknown) => {
+        let extraction;
+        try {
+          extraction = parseExtraction(reply);
+        } catch (caught) {
+          setPhase("error");
+          setError(
+            caught instanceof ExtractionParseError
+              ? caught.raw
+              : "Could not read the Gemini reply.",
+          );
+          return;
+        }
+        const captured = await renderExtraction(merged, extraction);
         if (requestId !== requestRef.current || abort.signal.aborted) {
           return;
         }
-        setText(null);
+        onCaptured(captured);
+        setPhase("ready");
+      } catch (caught: unknown) {
+        if (requestId !== requestRef.current || abort.signal.aborted) {
+          return;
+        }
         setPhase("error");
         setError(
           caught instanceof Error ? caught.message : "Could not send this PDF.",
         );
-      });
+      }
+    })();
   }
 
   const status =
     phase === "sending"
-      ? `Sending ${file?.name ?? "PDF"} to Gemini.`
+      ? `Sending ${files.length === 1 ? files[0]?.name : `${files.length} PDFs`} to Gemini.`
       : phase === "error"
         ? (error ?? "Could not send this PDF.")
         : null;
@@ -107,17 +156,39 @@ export function PdfToGemini({ videoReady }: PdfToGeminiProps) {
       }}
     >
       <AttachmentBox
-        fileName={file?.name ?? null}
-        onFile={onFile}
+        multiple
+        fileCount={files.length}
+        fileName={null}
+        onFiles={onFiles}
         accept="application/pdf,.pdf"
-        dropLabel="Drop a PDF here, or click to choose a file"
-        emptyHint="PDF"
-        rejectText="Choose a PDF file."
-        allowFile={isPdfFile}
+        dropLabel="Drop up to 3 PDFs here, or click to choose files"
+        emptyHint="PDF, up to 3 files"
       />
+      {files.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {files.map((file, index) => (
+            <li
+              key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
+              className="flex items-center justify-between gap-3 rounded-md border border-stone-200 bg-white px-3 py-2"
+            >
+              <span className="min-w-0 truncate text-sm text-stone-900">
+                {file.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => removeAt(index)}
+                className="shrink-0 rounded-md px-2 py-1 text-sm font-medium text-stone-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+              >
+                Remove
+                <span className="sr-only"> {file.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <button
         type="submit"
-        disabled={file === null || phase === "sending" || !videoReady}
+        disabled={files.length === 0 || phase === "sending" || !videoReady}
         className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400"
       >
         {phase === "sending" ? "Sending…" : "Send PDF"}
@@ -125,27 +196,12 @@ export function PdfToGemini({ videoReady }: PdfToGeminiProps) {
       {status ? (
         <p
           role={phase === "error" ? "alert" : "status"}
-          className={`text-sm ${
-            phase === "error"
-              ? "text-red-700"
-              : "text-stone-600"
+          className={`max-h-80 overflow-y-auto whitespace-pre-wrap text-sm ${
+            phase === "error" ? "text-red-700" : "text-stone-600"
           }`}
         >
           {status}
         </p>
-      ) : null}
-      {text ? (
-        <section
-          aria-label="Gemini reply"
-          className="max-h-80 overflow-y-auto rounded-md border border-stone-200 bg-white px-4 py-3"
-        >
-          <h3 className="text-sm font-medium text-stone-900">
-            Reply
-          </h3>
-          <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-800">
-            {text}
-          </p>
-        </section>
       ) : null}
     </form>
   );
