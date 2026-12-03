@@ -18,7 +18,7 @@ export type Extraction = {
   }[];
   component_details: {
     page: number;
-    details: { bounding_box: Box }[];
+    details: { components: string[]; bounding_box: Box }[];
   }[];
 };
 
@@ -71,6 +71,18 @@ function readPage(value: unknown): number {
     throw new Error("Page must be an integer.");
   }
   return value;
+}
+
+function readNames(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new Error("A detail has no components.");
+  }
+  return value.map((name) => {
+    if (typeof name !== "string" || name.trim() === "") {
+      throw new Error("A detail component name is empty.");
+    }
+    return name;
+  });
 }
 
 function readBox(value: unknown): Box {
@@ -138,7 +150,10 @@ function readDetails(value: unknown): Extraction["component_details"] {
           throw new Error("Bounding box must be four numbers.");
         }
         const box = detail as Record<string, unknown>;
-        return { bounding_box: readBox(box.bounding_box) };
+        return {
+          components: readNames(box.components),
+          bounding_box: readBox(box.bounding_box),
+        };
       }),
     };
   });

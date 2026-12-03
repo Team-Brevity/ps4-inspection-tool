@@ -88,6 +88,73 @@ describe("applyCrop", () => {
     assert.equal(updated.drawings[1], second);
   });
 
+  it("keeps components only on a detail", () => {
+    const named = image("crop", "Unit B");
+    named.components = ["Unit A", "Unit C"];
+    const original = captured({});
+
+    const detail = applyCrop(original, {
+      mode: "add",
+      group: "details",
+      image: named,
+    });
+    const floorplan = applyCrop(original, {
+      mode: "add",
+      group: "floorplans",
+      image: named,
+    });
+    const drawing = applyCrop(original, {
+      mode: "add",
+      group: "drawings",
+      image: named,
+    });
+
+    assert.deepEqual(detail.details[0]?.components, ["Unit A", "Unit C"]);
+    assert.equal(detail.details[0]?.name, undefined);
+    assert.equal(floorplan.floorplans[0]?.components, undefined);
+    assert.equal(floorplan.floorplans[0]?.name, undefined);
+    assert.equal(drawing.drawings[0]?.components, undefined);
+    assert.equal(drawing.drawings[0]?.name, "Unit B");
+  });
+
+  it("replaces a detail's components from the new image", () => {
+    const detail = image("table");
+    detail.components = ["Unit A"];
+    const next = image("cropped");
+    next.components = ["Unit C"];
+    const original = captured({ details: [detail] });
+
+    const updated = applyCrop(original, {
+      mode: "replace",
+      group: "details",
+      index: 0,
+      image: next,
+    });
+
+    assert.deepEqual(updated.details[0]?.components, ["Unit C"]);
+    assert.equal(updated.details[0]?.name, undefined);
+    assert.equal(updated.details[0]?.blob, next.blob);
+  });
+
+  it("keeps a drawing name and drops components on replace", () => {
+    const first = image("a", "Unit A");
+    first.components = ["stale"];
+    const next = image("c");
+    next.components = ["Unit B"];
+    const original = captured({ drawings: [first] });
+
+    const updated = applyCrop(original, {
+      mode: "replace",
+      group: "drawings",
+      index: 0,
+      image: next,
+    });
+
+    assert.equal(updated.drawings[0]?.name, "Unit A");
+    assert.equal(updated.drawings[0]?.components, undefined);
+    assert.equal(updated.drawings[0]?.blob, next.blob);
+  });
+
   it("replaces a detail without moving it to drawings", () => {
     const detail = image("table");
     const next = image("cropped");

@@ -25,6 +25,7 @@ export type CropSelection = {
   page: number;
   box: Box;
   name?: string;
+  components?: string[];
   group?: ImageGroup;
 };
 
@@ -45,12 +46,18 @@ export function CropDialog({
   sources,
   mode,
   initial,
+  componentChoices,
+  initialComponents,
+  linksDetails,
   onClose,
   onConfirm,
 }: {
   sources: PdfSource[];
   mode: "add" | "replace";
   initial: { sourceIndex: number; page: number; box: Box | null };
+  componentChoices: string[];
+  initialComponents: string[];
+  linksDetails: boolean;
   onClose: () => void;
   onConfirm: (selection: CropSelection) => Promise<void>;
 }) {
@@ -70,6 +77,7 @@ export function CropDialog({
   const [tool, setTool] = useState<"move" | "snip">("snip");
   const [group, setGroup] = useState<ImageGroup>("drawings");
   const [name, setName] = useState("");
+  const [selected, setSelected] = useState<string[]>(initialComponents);
   const [pageReady, setPageReady] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,13 +90,47 @@ export function CropDialog({
     if (!node) {
       return;
     }
+    const root = document.documentElement;
+    const body = document.body;
+    const previous = {
+      rootOverflow: root.style.overflow,
+      bodyOverflow: body.style.overflow,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      paddingRight: body.style.paddingRight,
+    };
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    const scrollbar = window.innerWidth - root.clientWidth;
     if (!node.open) {
       node.showModal();
     }
+    root.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    if (scrollbar > 0) {
+      body.style.paddingRight = `${scrollbar}px`;
+    }
     return () => {
+      root.style.overflow = previous.rootOverflow;
+      body.style.overflow = previous.bodyOverflow;
+      body.style.position = previous.position;
+      body.style.top = previous.top;
+      body.style.left = previous.left;
+      body.style.right = previous.right;
+      body.style.width = previous.width;
+      body.style.paddingRight = previous.paddingRight;
       if (node.open) {
         node.close();
       }
+      window.scrollTo(scrollX, scrollY);
     };
   }, []);
 
@@ -282,6 +324,7 @@ export function CropDialog({
       return;
     }
     const trimmed = name.trim();
+    const showComponents = linksDetails || (mode === "add" && group === "details");
     pendingRef.current = true;
     setPending(true);
     setError(null);
@@ -295,6 +338,9 @@ export function CropDialog({
           mode === "add" && group === "drawings" && trimmed !== ""
             ? trimmed
             : undefined,
+        components: showComponents
+          ? componentChoices.filter((item) => selected.includes(item))
+          : undefined,
       });
     } catch (caught: unknown) {
       pendingRef.current = false;
@@ -306,6 +352,15 @@ export function CropDialog({
   }
 
   const title = mode === "add" ? "Add component" : "Adjust image";
+  const showComponents = linksDetails || (mode === "add" && group === "details");
+
+  function toggleComponent(item: string) {
+    setSelected((current) =>
+      current.includes(item)
+        ? current.filter((name) => name !== item)
+        : [...current, item],
+    );
+  }
 
   return (
     <dialog
@@ -469,6 +524,33 @@ export function CropDialog({
             </p>
           ) : null}
         </div>
+        {showComponents ? (
+          <fieldset className="flex min-h-0 flex-col gap-2" disabled={pending}>
+            <legend className="text-sm font-medium text-stone-800">
+              Related components
+            </legend>
+            {componentChoices.length === 0 ? (
+              <p className="text-sm text-stone-600">None.</p>
+            ) : (
+              <div className="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                {componentChoices.map((item) => (
+                  <label
+                    key={item}
+                    className="flex min-h-10 items-center gap-2 text-sm text-stone-900"
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-emerald-800"
+                      checked={selected.includes(item)}
+                      onChange={() => toggleComponent(item)}
+                    />
+                    {item}
+                  </label>
+                ))}
+              </div>
+            )}
+          </fieldset>
+        ) : null}
         {mode === "add" && group === "drawings" ? (
           <div className="flex flex-col gap-1">
             <label htmlFor={nameId} className="text-sm font-medium text-stone-800">

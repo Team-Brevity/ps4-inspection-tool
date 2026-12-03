@@ -14,13 +14,12 @@ export function applyCrop(
       },
 ): CapturedExtraction {
   if (action.mode === "add") {
-    const image =
-      action.group === "drawings"
-        ? action.image
-        : { ...action.image, name: undefined };
     return {
       ...captured,
-      [action.group]: [...captured[action.group], image],
+      [action.group]: [
+        ...captured[action.group],
+        imageForGroup(action.group, action.image),
+      ],
     };
   }
 
@@ -31,9 +30,33 @@ export function applyCrop(
       if (index !== action.index) {
         return item;
       }
-      return { ...action.image, name: item.name };
+      return imageForGroup(action.group, action.image, item);
     }),
   };
+}
+
+function imageForGroup(
+  group: ImageGroup,
+  image: CapturedImage,
+  previous?: CapturedImage,
+): CapturedImage {
+  const stored: CapturedImage = {
+    sourceIndex: image.sourceIndex,
+    page: image.page,
+    box: image.box,
+    blob: image.blob,
+  };
+  if (group === "drawings") {
+    const name = previous ? previous.name : image.name;
+    if (name !== undefined) {
+      stored.name = name;
+    }
+    return stored;
+  }
+  if (group === "details") {
+    stored.components = image.components ?? [];
+  }
+  return stored;
 }
 
 export function removeImage(

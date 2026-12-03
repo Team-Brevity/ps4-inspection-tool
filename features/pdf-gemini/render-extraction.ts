@@ -16,6 +16,7 @@ export type CapturedImage = {
   page: number;
   box: Box;
   name?: string;
+  components?: string[];
   blob: Blob;
 };
 
@@ -103,6 +104,7 @@ export async function renderExtraction(
             sourceIndex: ref.sourceIndex,
             page: ref.page,
             box: detail.bounding_box,
+            components: detail.components,
             blob,
           });
         }

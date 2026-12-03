@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { applyCrop, removeImage, type ImageGroup } from "../apply-crop";
+import { detailCaption, detailComponentChoices } from "../detail-links";
 import type { Box } from "../parse-extraction";
 import {
   captureCrop,
@@ -61,6 +62,9 @@ export function ExtractionView({
 
   useEffect(() => {
     backRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const urls = [
       ...images.floorplans,
       ...images.drawings,
@@ -90,6 +94,7 @@ export function ExtractionView({
       box: selection.box,
       blob,
       name: selection.name,
+      components: selection.components,
     };
     onChange(
       target.mode === "add"
@@ -163,7 +168,7 @@ export function ExtractionView({
         title="Component details"
         items={images.details}
         sources={captured.sources}
-        label={(item) => `Page ${item.page}`}
+        label={(item) => detailCaption(item.components, item.page)}
         onAdjust={(index) =>
           setTarget({ mode: "replace", group: "details", index })
         }
@@ -175,12 +180,28 @@ export function ExtractionView({
           sources={captured.sources}
           mode={target.mode}
           initial={initial}
+          componentChoices={detailComponentChoices(
+            captured.drawings,
+            linkedComponents(captured, target),
+          )}
+          initialComponents={linkedComponents(captured, target)}
+          linksDetails={target.mode === "replace" && target.group === "details"}
           onClose={() => setTarget(null)}
           onConfirm={confirm}
         />
       ) : null}
     </section>
   );
+}
+
+function linkedComponents(
+  captured: CapturedExtraction,
+  target: CropTarget,
+): string[] {
+  if (target.mode !== "replace" || target.group !== "details") {
+    return [];
+  }
+  return captured.details[target.index]?.components ?? [];
 }
 
 function cropKey(target: CropTarget): string {
