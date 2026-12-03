@@ -6,6 +6,7 @@ import {
   TransformWrapper,
   type ReactZoomPanPinchContentRef,
 } from "react-zoom-pan-pinch";
+import type { ImageGroup } from "../apply-crop";
 import type { Box } from "../parse-extraction";
 import {
   loadPdfDocument,
@@ -24,7 +25,14 @@ export type CropSelection = {
   page: number;
   box: Box;
   name?: string;
+  group?: ImageGroup;
 };
+
+const ADD_GROUPS: { id: ImageGroup; label: string }[] = [
+  { id: "floorplans", label: "Floorplans" },
+  { id: "drawings", label: "Component drawings" },
+  { id: "details", label: "Component details" },
+];
 
 const outline =
   "h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400";
@@ -60,6 +68,7 @@ export function CropDialog({
   const [numPages, setNumPages] = useState<number | null>(null);
   const [box, setBox] = useState<Box | null>(initial.box);
   const [tool, setTool] = useState<"move" | "snip">("snip");
+  const [group, setGroup] = useState<ImageGroup>("drawings");
   const [name, setName] = useState("");
   const [pageReady, setPageReady] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -281,7 +290,11 @@ export function CropDialog({
         sourceIndex,
         page,
         box,
-        name: mode === "add" && trimmed !== "" ? trimmed : undefined,
+        group: mode === "add" ? group : undefined,
+        name:
+          mode === "add" && group === "drawings" && trimmed !== ""
+            ? trimmed
+            : undefined,
       });
     } catch (caught: unknown) {
       pendingRef.current = false;
@@ -380,6 +393,22 @@ export function CropDialog({
             </button>
           </div>
         </div>
+        {mode === "add" ? (
+          <div role="group" aria-label="Add to" className="flex flex-wrap gap-2">
+            {ADD_GROUPS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={group === item.id}
+                disabled={pending}
+                onClick={() => setGroup(item.id)}
+                className={group === item.id ? pressed : outline}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div
           ref={frameRef}
           className="relative min-h-48 flex-1 overflow-hidden rounded-md border border-stone-200 bg-stone-100"
@@ -440,7 +469,7 @@ export function CropDialog({
             </p>
           ) : null}
         </div>
-        {mode === "add" ? (
+        {mode === "add" && group === "drawings" ? (
           <div className="flex flex-col gap-1">
             <label htmlFor={nameId} className="text-sm font-medium text-stone-800">
               Name

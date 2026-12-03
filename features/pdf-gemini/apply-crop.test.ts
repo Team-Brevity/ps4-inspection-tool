@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyCrop } from "./apply-crop";
+import { applyCrop, removeImage } from "./apply-crop";
 import type { CapturedExtraction, CapturedImage } from "./render-extraction";
 
 function image(label: string, name?: string): CapturedImage {
@@ -26,17 +26,44 @@ function captured(
 }
 
 describe("applyCrop", () => {
-  it("appends a component drawing and leaves the other lists", () => {
+  it("appends to the chosen list and leaves the others", () => {
     const existing = image("kept", "Unit A");
     const floorplan = image("page");
     const added = image("new", "Unit B");
     const original = captured({ floorplans: [floorplan], drawings: [existing] });
 
-    const updated = applyCrop(original, { mode: "add", image: added });
+    const updated = applyCrop(original, {
+      mode: "add",
+      group: "drawings",
+      image: added,
+    });
 
     assert.deepEqual(updated.drawings, [existing, added]);
     assert.equal(updated.floorplans[0], floorplan);
     assert.equal(updated.details.length, 0);
+  });
+
+  it("appends a floorplan or detail without keeping a drawing name", () => {
+    const named = image("crop", "Unit B");
+    const original = captured({ drawings: [image("kept", "Unit A")] });
+
+    const floorplan = applyCrop(original, {
+      mode: "add",
+      group: "floorplans",
+      image: named,
+    });
+    const detail = applyCrop(original, {
+      mode: "add",
+      group: "details",
+      image: named,
+    });
+
+    assert.equal(floorplan.floorplans[0]?.blob, named.blob);
+    assert.equal(floorplan.floorplans[0]?.name, undefined);
+    assert.equal(floorplan.drawings.length, 1);
+    assert.equal(detail.details[0]?.blob, named.blob);
+    assert.equal(detail.details[0]?.name, undefined);
+    assert.equal(detail.drawings.length, 1);
   });
 
   it("replaces one image and keeps its name", () => {
@@ -76,5 +103,23 @@ describe("applyCrop", () => {
     assert.equal(updated.details[0]?.blob, next.blob);
     assert.equal(updated.details[0]?.name, undefined);
     assert.equal(updated.drawings.length, 1);
+  });
+});
+
+describe("removeImage", () => {
+  it("removes one image and leaves the other lists", () => {
+    const first = image("a");
+    const second = image("b");
+    const detail = image("d");
+    const original = captured({
+      drawings: [first, second],
+      details: [detail],
+    });
+
+    const updated = removeImage(original, "drawings", 0);
+
+    assert.deepEqual(updated.drawings, [second]);
+    assert.equal(updated.details[0], detail);
+    assert.equal(updated.floorplans.length, 0);
   });
 });

@@ -5,7 +5,7 @@ export type ImageGroup = "floorplans" | "drawings" | "details";
 export function applyCrop(
   captured: CapturedExtraction,
   action:
-    | { mode: "add"; image: CapturedImage }
+    | { mode: "add"; group: ImageGroup; image: CapturedImage }
     | {
         mode: "replace";
         group: ImageGroup;
@@ -14,9 +14,13 @@ export function applyCrop(
       },
 ): CapturedExtraction {
   if (action.mode === "add") {
+    const image =
+      action.group === "drawings"
+        ? action.image
+        : { ...action.image, name: undefined };
     return {
       ...captured,
-      drawings: [...captured.drawings, action.image],
+      [action.group]: [...captured[action.group], image],
     };
   }
 
@@ -29,5 +33,16 @@ export function applyCrop(
       }
       return { ...action.image, name: item.name };
     }),
+  };
+}
+
+export function removeImage(
+  captured: CapturedExtraction,
+  group: ImageGroup,
+  index: number,
+): CapturedExtraction {
+  return {
+    ...captured,
+    [group]: captured[group].filter((_, itemIndex) => itemIndex !== index),
   };
 }

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { applyCrop, type ImageGroup } from "../apply-crop";
+import { applyCrop, removeImage, type ImageGroup } from "../apply-crop";
 import type { Box } from "../parse-extraction";
 import {
   captureCrop,
@@ -93,7 +93,11 @@ export function ExtractionView({
     };
     onChange(
       target.mode === "add"
-        ? applyCrop(captured, { mode: "add", image })
+        ? applyCrop(captured, {
+            mode: "add",
+            group: selection.group ?? "drawings",
+            image,
+          })
         : applyCrop(captured, {
             mode: "replace",
             group: target.group,
@@ -143,6 +147,7 @@ export function ExtractionView({
         onAdjust={(index) =>
           setTarget({ mode: "replace", group: "floorplans", index })
         }
+        onDelete={(index) => onChange(removeImage(captured, "floorplans", index))}
       />
       <ImageGroup
         title="Component drawings"
@@ -152,6 +157,7 @@ export function ExtractionView({
         onAdjust={(index) =>
           setTarget({ mode: "replace", group: "drawings", index })
         }
+        onDelete={(index) => onChange(removeImage(captured, "drawings", index))}
       />
       <ImageGroup
         title="Component details"
@@ -161,6 +167,7 @@ export function ExtractionView({
         onAdjust={(index) =>
           setTarget({ mode: "replace", group: "details", index })
         }
+        onDelete={(index) => onChange(removeImage(captured, "details", index))}
       />
       {target && initial ? (
         <CropDialog
@@ -203,12 +210,14 @@ function ImageGroup({
   sources,
   label,
   onAdjust,
+  onDelete,
 }: {
   title: string;
   items: ShownImage[];
   sources: PdfSource[];
   label: (item: ShownImage) => string;
   onAdjust: (index: number) => void;
+  onDelete: (index: number) => void;
 }) {
   return (
     <section className="flex flex-col gap-4">
@@ -229,14 +238,24 @@ function ImageGroup({
                   alt={caption}
                   className="max-w-full rounded-md border border-stone-200 bg-white"
                 />
-                <button
-                  type="button"
-                  onClick={() => onAdjust(index)}
-                  className="h-10 self-start rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
-                >
-                  Adjust image
-                  <span className="sr-only"> {caption}</span>
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onAdjust(index)}
+                    className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+                  >
+                    Adjust image
+                    <span className="sr-only"> {caption}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(index)}
+                    className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+                  >
+                    Delete
+                    <span className="sr-only"> {caption}</span>
+                  </button>
+                </div>
               </li>
             );
           })}
