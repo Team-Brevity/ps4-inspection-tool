@@ -30,12 +30,16 @@ export async function sendPdfToGemini(
       body: JSON.stringify({
         model: config.model,
         store: false,
+        generation_config: {
+          thinking_level: config.thinkingLevel,
+        },
         system_instruction: prompt,
         input: [
           {
             type: "document",
             data: bytesToBase64(bytes),
             mime_type: PDF_MIME,
+            resolution: config.mediaResolution,
           },
           { type: "text", text: USER_PROMPT },
         ],

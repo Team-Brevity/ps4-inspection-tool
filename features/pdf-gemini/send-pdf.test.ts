@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { GeminiRequestError, type GeminiConfig } from "./gemini-config";
+import {
+  GeminiRequestError,
+  readGeminiConfig,
+  type GeminiConfig,
+} from "./gemini-config";
 import { USER_PROMPT, sendPdfToGemini } from "./send-pdf";
 
 const config: GeminiConfig = {
@@ -8,9 +12,39 @@ const config: GeminiConfig = {
   model: "gemini-3.5-flash",
   apiBase: "https://generativelanguage.googleapis.com",
   apiVersion: "v1beta",
+  thinkingLevel: "minimal",
+  mediaResolution: "low",
 };
 
 const pdf = new Uint8Array([37, 80, 68, 70, 45, 1, 2, 255]);
+
+describe("readGeminiConfig", () => {
+  it("sets thinking to minimal and PDF media resolution to low", () => {
+    const previous = {
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      GEMINI_MODEL: process.env.GEMINI_MODEL,
+      GEMINI_API_BASE: process.env.GEMINI_API_BASE,
+      GEMINI_API_VERSION: process.env.GEMINI_API_VERSION,
+    };
+    process.env.GEMINI_API_KEY = "secret-key";
+    process.env.GEMINI_MODEL = "gemini-3.1-flash-lite";
+    process.env.GEMINI_API_BASE = "https://generativelanguage.googleapis.com";
+    process.env.GEMINI_API_VERSION = "v1beta";
+    try {
+      const loaded = readGeminiConfig();
+      assert.equal(loaded.thinkingLevel, "minimal");
+      assert.equal(loaded.mediaResolution, "low");
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
+  });
+});
 
 describe("sendPdfToGemini", () => {
   it("sends the PDF inline with both prompts and does not store the call", async () => {
@@ -30,15 +64,18 @@ describe("sendPdfToGemini", () => {
     assert.equal(text, "{\"floorplan\":[]}");
     assert.equal(seen.body?.store, false);
     assert.equal(seen.body?.model, config.model);
+    assert.deepEqual(seen.body?.generation_config, { thinking_level: "minimal" });
     assert.equal(seen.body?.system_instruction, "Extract the components.");
     const input = seen.body?.input as {
       type: string;
       data?: string;
       mime_type?: string;
+      resolution?: string;
       text?: string;
     }[];
     assert.equal(input[0]?.type, "document");
     assert.equal(input[0]?.mime_type, "application/pdf");
+    assert.equal(input[0]?.resolution, "low");
     assert.equal(input[0]?.data, Buffer.from(pdf).toString("base64"));
     assert.equal(input[1]?.type, "text");
     assert.equal(input[1]?.text, USER_PROMPT);

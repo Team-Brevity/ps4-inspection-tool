@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clampBox, cropBox, pageStatus } from "./crop-box";
+import { BOX_PAD, clampBox, cropBox, pageStatus } from "./crop-box";
 
 const viewport = { width: 3000, height: 1500 };
 
@@ -36,8 +36,8 @@ describe("cropBox", () => {
       rect: {
         x: 0,
         y: 0,
-        width: 750,
-        height: 750,
+        width: 840.0000000000001,
+        height: 795,
         transform: [1, 0, 0, 1, 0, 0],
       },
     });
@@ -49,11 +49,38 @@ describe("cropBox", () => {
     assert.deepEqual(result, {
       status: "crop",
       rect: {
-        x: 600,
-        y: 150,
-        width: 1800,
-        height: 450,
-        transform: [1, 0, 0, 1, -600, -150],
+        x: 510.00000000000006,
+        y: 105.00000000000001,
+        width: 1980,
+        height: 540,
+        transform: [1, 0, 0, 1, -510.00000000000006, -105.00000000000001],
+      },
+    });
+  });
+
+  it("pads each edge by BOX_PAD and clamps to the page", () => {
+    assert.equal(BOX_PAD, 30);
+    const inset = cropBox([10, 10, 100, 100], viewport);
+    const full = cropBox([0, 0, 1000, 1000], viewport);
+
+    assert.deepEqual(inset, {
+      status: "crop",
+      rect: {
+        x: 0,
+        y: 0,
+        width: 390,
+        height: 195,
+        transform: [1, 0, 0, 1, 0, 0],
+      },
+    });
+    assert.deepEqual(full, {
+      status: "crop",
+      rect: {
+        x: 0,
+        y: 0,
+        width: 3000,
+        height: 1500,
+        transform: [1, 0, 0, 1, 0, 0],
       },
     });
   });

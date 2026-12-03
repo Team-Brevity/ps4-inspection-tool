@@ -8,11 +8,19 @@ export class GeminiRequestError extends Error {
   }
 }
 
+export const THINKING_LEVEL = "minimal" as const;
+export const MEDIA_RESOLUTION = "medium" as const;
+
+export type ThinkingLevel = "minimal" | "low" | "medium" | "high";
+export type MediaResolution = "low" | "medium" | "high" | "ultra_high";
+
 export type GeminiConfig = {
   apiKey: string;
   model: string;
   apiBase: string;
   apiVersion: string;
+  thinkingLevel: ThinkingLevel;
+  mediaResolution: MediaResolution;
 };
 
 const FIELDS = [
@@ -59,5 +67,7 @@ export function readGeminiConfig(): GeminiConfig {
     model: process.env.GEMINI_MODEL!.trim(),
     apiBase,
     apiVersion,
+    thinkingLevel: THINKING_LEVEL,
+    mediaResolution: MEDIA_RESOLUTION,
   };
 }

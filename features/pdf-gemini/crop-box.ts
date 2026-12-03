@@ -1,5 +1,8 @@
 import type { Box } from "./parse-extraction";
 
+/** Normalized page units (0–1000) added on every edge so tight boxes keep dimension lines. */
+export const BOX_PAD = 20;
+
 export function clampBox(box: Box): Box {
   return box.map((value) => {
     if (!Number.isFinite(value)) {
@@ -25,14 +28,21 @@ export function cropBox(
   box: Box,
   viewport: { width: number; height: number },
 ): CropOutcome {
-  const [ymin, xmin, ymax, xmax] = clampBox(box);
+  const clamped = clampBox(box);
+  const [rawYmin, rawXmin, rawYmax, rawXmax] = clamped;
+  if (rawYmax <= rawYmin || rawXmax <= rawXmin) {
+    return { status: "skip", note: "Skipped a bounding box with no area." };
+  }
+  const [ymin, xmin, ymax, xmax] = clampBox([
+    rawYmin - BOX_PAD,
+    rawXmin - BOX_PAD,
+    rawYmax + BOX_PAD,
+    rawXmax + BOX_PAD,
+  ]);
   const x = (xmin / 1000) * viewport.width;
   const y = (ymin / 1000) * viewport.height;
   const width = ((xmax - xmin) / 1000) * viewport.width;
   const height = ((ymax - ymin) / 1000) * viewport.height;
-  if (width <= 0 || height <= 0) {
-    return { status: "skip", note: "Skipped a bounding box with no area." };
-  }
   return {
     status: "crop",
     rect: {
