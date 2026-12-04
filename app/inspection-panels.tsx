@@ -184,6 +184,7 @@ export function InspectionPanels() {
         <AnalysisView
           captured={screen.results}
           upload={upload}
+          video={readyVideo?.blob ?? null}
           onBack={leaveAnalysis}
         />
       ) : null}

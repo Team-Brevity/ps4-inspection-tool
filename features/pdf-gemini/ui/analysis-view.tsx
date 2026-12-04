@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { buildAnalyseForm } from "../analyse-request";
 import type { CapturedExtraction } from "../render-extraction";
 import type { VideoUploadRef } from "../video-upload";
+import { AnalysisFindings } from "./analysis-findings";
 
 const STAGES = [
   "Analysing video",
@@ -26,10 +27,12 @@ type Phase =
 export function AnalysisView({
   captured,
   upload,
+  video,
   onBack,
 }: {
   captured: CapturedExtraction;
   upload: VideoUploadRef | null;
+  video: Blob | null;
   onBack: () => void;
 }) {
   const headingId = useId();
@@ -191,20 +194,15 @@ export function AnalysisView({
         </p>
       ) : null}
       {phase.kind === "done" ? (
-        <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded-md border border-stone-200 bg-stone-50 p-4 text-sm text-stone-900">
-          {formatResult(phase.text)}
-        </pre>
+        <div className="grid h-[70vh] min-h-0 grid-cols-1 grid-rows-2 gap-4 md:grid-cols-[3fr_1fr] md:grid-rows-1">
+          <section className="min-h-0 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-4">
+            <h3 className="text-sm font-medium text-stone-600">Drawing layout</h3>
+          </section>
+          <AnalysisFindings text={phase.text} video={video} />
+        </div>
       ) : null}
     </section>
   );
-}
-
-function formatResult(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
