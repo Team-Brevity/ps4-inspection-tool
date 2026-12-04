@@ -4,6 +4,10 @@ import { useRef, useState } from "react";
 import { AnalysisView } from "@/features/pdf-gemini/ui/analysis-view";
 import { ExtractionView } from "@/features/pdf-gemini/ui/extraction-view";
 import { PdfToGemini } from "@/features/pdf-gemini/ui/pdf-to-gemini";
+import {
+  reusedAnalysisText,
+  type SavedAnalysis,
+} from "@/features/pdf-gemini/analysis-cache";
 import type { CapturedExtraction } from "@/features/pdf-gemini/render-extraction";
 import { opensAnalysisOnSend } from "@/features/pdf-gemini/test-analysis";
 import {
@@ -37,6 +41,7 @@ export function InspectionPanels({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [captured, setCaptured] = useState<CapturedExtraction | null>(null);
   const [cached, setCached] = useState<CapturedExtraction | null>(null);
+  const [savedAnalysis, setSavedAnalysis] = useState<SavedAnalysis | null>(null);
   const [analysing, setAnalysing] = useState(false);
   const uploadGeneration = useRef(0);
   const uploading = useRef(false);
@@ -44,8 +49,10 @@ export function InspectionPanels({
   const videoId = useRef<string | null>(null);
   const uploadState = useRef(upload);
   const readyState = useRef(readyVideo);
+  const capturedState = useRef(captured);
   uploadState.current = upload;
   readyState.current = readyVideo;
+  capturedState.current = captured;
 
   const listed = screenForResults(captured);
   const screen =
@@ -144,6 +151,20 @@ export function InspectionPanels({
     }
   }
 
+  function rememberAnalysis(text: string) {
+    const video = uploadState.current;
+    const images = capturedState.current;
+    if (!video || !images) {
+      return;
+    }
+    setSavedAnalysis({
+      captured: images,
+      videoName: video.name,
+      isBlurry: video.isBlurry,
+      text,
+    });
+  }
+
   function leaveAnalysis() {
     if (screen.screen !== "analysis") {
       return;
@@ -197,6 +218,17 @@ export function InspectionPanels({
           upload={upload}
           video={readyVideo?.blob ?? null}
           mockAnalysis={mockAnalysis}
+          cachedText={reusedAnalysisText(
+            savedAnalysis,
+            upload
+              ? {
+                  captured: screen.results,
+                  videoName: upload.name,
+                  isBlurry: upload.isBlurry,
+                }
+              : null,
+          )}
+          onComplete={rememberAnalysis}
           onBack={leaveAnalysis}
         />
       ) : null}

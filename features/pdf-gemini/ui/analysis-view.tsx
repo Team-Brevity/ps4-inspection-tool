@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { buildAnalyseForm } from "../analyse-request";
 import type { CapturedExtraction } from "../render-extraction";
 import type { VideoUploadRef } from "../video-upload";
@@ -29,6 +29,8 @@ export function AnalysisView({
   upload,
   video,
   mockAnalysis = null,
+  cachedText = null,
+  onComplete,
   onBack,
 }: {
   captured: CapturedExtraction;
@@ -36,11 +38,19 @@ export function AnalysisView({
   video: Blob | null;
   // REMOVE before publishing. Skips Gemini and shows mock-data.json.
   mockAnalysis?: string | null;
+  cachedText?: string | null;
+  onComplete?: (text: string) => void;
   onBack: () => void;
 }) {
   const headingId = useId();
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
   const [phase, setPhase] = useState<Phase>(
-    mockAnalysis ? { kind: "done", text: mockAnalysis } : { kind: "uploading" },
+    mockAnalysis
+      ? { kind: "done", text: mockAnalysis }
+      : cachedText
+        ? { kind: "done", text: cachedText }
+        : { kind: "uploading" },
   );
   const [stageIndex, setStageIndex] = useState(0);
 
@@ -135,6 +145,7 @@ export function AnalysisView({
           return;
         }
         setPhase({ kind: "done", text });
+        onCompleteRef.current?.(text);
       } catch (caught: unknown) {
         if (abort.signal.aborted) {
           return;
