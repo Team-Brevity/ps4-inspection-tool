@@ -1,11 +1,27 @@
 "use client";
 
-import type { FrameWorkerResponse } from "./frame-message";
+import type { AroundFrame, FrameWorkerResponse } from "./frame-message";
+import type { FramePlace } from "./frame-score";
+
+export type CapturedNeighbor = {
+  seconds: number;
+  place: FramePlace;
+  image: Blob;
+};
 
 export type FrameCapture = {
   capture: (seconds: number) => Promise<Blob>;
+  around: (seconds: number) => Promise<CapturedNeighbor[]>;
   close: () => void;
 };
+
+type Pending =
+  | { kind: "frame"; resolve: (blob: Blob) => void; reject: (error: Error) => void }
+  | {
+      kind: "around";
+      resolve: (frames: CapturedNeighbor[]) => void;
+      reject: (error: Error) => void;
+    };
 
 export function openFrameCapture(file: Blob): FrameCapture {
   const worker = new Worker(new URL("./frame.worker.ts", import.meta.url), {
@@ -13,10 +29,7 @@ export function openFrameCapture(file: Blob): FrameCapture {
   });
   let closed = false;
   let seq = 0;
-  const pending = new Map<
-    string,
-    { resolve: (blob: Blob) => void; reject: (error: Error) => void }
-  >();
+  const pending = new Map<string, Pending>();
   let markReady: () => void = () => {};
   let failReady: (error: Error) => void = () => {};
   const ready = new Promise<void>((resolve, reject) => {
@@ -47,7 +60,15 @@ export function openFrameCapture(file: Blob): FrameCapture {
     }
     const job = pending.get(message.id);
     pending.delete(message.id);
-    job?.resolve(new Blob([message.image], { type: "image/jpeg" }));
+    if (message.type === "frame") {
+      if (job?.kind === "frame") {
+        job.resolve(new Blob([message.image], { type: "image/jpeg" }));
+      }
+      return;
+    }
+    if (job?.kind === "around") {
+      job.resolve(message.frames.map(neighborBlob));
+    }
   };
 
   worker.onerror = (event) => {
@@ -84,8 +105,22 @@ export function openFrameCapture(file: Blob): FrameCapture {
               reject(new Error("Closed."));
               return;
             }
-            pending.set(id, { resolve, reject });
+            pending.set(id, { kind: "frame", resolve, reject });
             worker.postMessage({ type: "frame", id, seconds });
+          }),
+      );
+    },
+    around(seconds) {
+      const id = String(++seq);
+      return ready.then(
+        () =>
+          new Promise<CapturedNeighbor[]>((resolve, reject) => {
+            if (closed) {
+              reject(new Error("Closed."));
+              return;
+            }
+            pending.set(id, { kind: "around", resolve, reject });
+            worker.postMessage({ type: "around", id, seconds });
           }),
       );
     },
@@ -101,5 +136,13 @@ export function openFrameCapture(file: Blob): FrameCapture {
       pending.clear();
       worker.postMessage({ type: "close" });
     },
+  };
+}
+
+function neighborBlob(frame: AroundFrame): CapturedNeighbor {
+  return {
+    seconds: frame.seconds,
+    place: frame.place,
+    image: new Blob([frame.image], { type: "image/jpeg" }),
   };
 }

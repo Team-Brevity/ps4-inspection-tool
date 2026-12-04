@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { openFrameCapture } from "../frame-capture";
-import { createFrameQueue, type FrameQueue } from "../frame-queue";
+import { cycleIndex, dragStep, formatFrameTime } from "../frame-cycle";
+import { createFrameQueue, type CachedNeighbor, type FrameQueue } from "../frame-queue";
 import {
   AnalysisParseError,
   matchesDrawingLabel,
@@ -21,14 +22,28 @@ type HeldQueue = {
   close: () => void;
 };
 
+const ANCHOR_ID = "anchor";
+
+const arrowClass =
+  "absolute top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md border border-stone-300 bg-white text-lg leading-none text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800";
+
 type FrameApi = {
   request: (seconds: number) => Promise<string>;
   cached: (seconds: number) => string | null;
+  requestAround: (seconds: number) => Promise<CachedNeighbor[]>;
+  cachedAround: (seconds: number) => CachedNeighbor[] | null;
+};
+
+type Slide = {
+  id: string;
+  seconds: number;
+  url: string;
+  anchor: boolean;
 };
 
 function openHeld(video: Blob): HeldQueue {
   const session = openFrameCapture(video);
-  const queue = createFrameQueue(session.capture);
+  const queue = createFrameQueue(session.capture, undefined, session.around);
   return {
     video,
     queue,
@@ -74,6 +89,22 @@ export function AnalysisFindings({
           return null;
         }
         return held.current.queue.cached(seconds);
+      },
+      requestAround(seconds) {
+        if (!active) {
+          return Promise.reject(new Error("Video is not available."));
+        }
+        if (!held.current || held.current.video !== active) {
+          held.current?.close();
+          held.current = openHeld(active);
+        }
+        return held.current.queue.requestAround(seconds);
+      },
+      cachedAround(seconds) {
+        if (!held.current || held.current.video !== active) {
+          return null;
+        }
+        return held.current.queue.cachedAround(seconds);
       },
     };
   }, [active]);
@@ -221,6 +252,12 @@ function ReasonFrame({
 }) {
   const [url, setUrl] = useState<string | null>(initialUrl);
   const [error, setError] = useState<string | null>(null);
+  const [neighbors, setNeighbors] = useState<CachedNeighbor[] | null>(() =>
+    frames.cachedAround(seconds),
+  );
+  const [aroundError, setAroundError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState(ANCHOR_ID);
+  const drag = useRef<{ x: number } | null>(null);
 
   useEffect(() => {
     if (!video || url) {
@@ -244,6 +281,64 @@ function ReasonFrame({
     };
   }, [frames, seconds, url, video]);
 
+  useEffect(() => {
+    if (!video || neighbors) {
+      return;
+    }
+    let cancelled = false;
+    void frames.requestAround(seconds).then(
+      (next) => {
+        if (!cancelled) {
+          setNeighbors(next);
+        }
+      },
+      (caught: unknown) => {
+        if (!cancelled) {
+          setAroundError(
+            caught instanceof Error ? caught.message : "Could not read this frame.",
+          );
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [frames, neighbors, seconds, video]);
+
+  const slides = url ? frameSlides(seconds, url, neighbors) : [];
+  const selectedIndex = Math.max(
+    0,
+    slides.findIndex((slide) => slide.id === selectedId),
+  );
+  const selected = slides[selectedIndex] ?? null;
+
+  function move(delta: number) {
+    const next = slides[cycleIndex(slides.length, selectedIndex, delta)];
+    if (next) {
+      setSelectedId(next.id);
+    }
+  }
+
+  function onPointerDown(event: PointerEvent<HTMLImageElement>) {
+    if (slides.length < 2) {
+      return;
+    }
+    drag.current = { x: event.clientX };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onPointerUp(event: PointerEvent<HTMLImageElement>) {
+    const start = drag.current;
+    drag.current = null;
+    if (!start) {
+      return;
+    }
+    const step = dragStep(event.clientX - start.x);
+    if (step !== 0) {
+      move(step);
+    }
+  }
+
   if (!video) {
     return <p className="text-sm text-red-700">Video is not available.</p>;
   }
@@ -254,18 +349,80 @@ function ReasonFrame({
       </p>
     );
   }
-  if (!url) {
+  if (!url || !selected) {
     return <p className="text-sm text-stone-600">Capturing frame…</p>;
   }
+  const label = selected.anchor ? timestamp : formatFrameTime(selected.seconds);
   return (
-    // Blob URLs cannot go through the image optimizer.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={url}
-      alt={`Frame at ${timestamp}`}
-      className="w-full rounded-md object-contain"
-    />
+    <div className="flex flex-col gap-1">
+      <div className="relative">
+        {slides.length > 1 ? (
+          <button
+            type="button"
+            aria-label="Earlier frame"
+            onClick={() => move(-1)}
+            className={`${arrowClass} left-1`}
+          >
+            <span aria-hidden="true">‹</span>
+          </button>
+        ) : null}
+        {/* Blob URLs cannot go through the image optimizer. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={selected.url}
+          alt={`Frame at ${label}`}
+          draggable={false}
+          onPointerDown={onPointerDown}
+          onPointerUp={onPointerUp}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+          className="w-full touch-none rounded-md object-contain select-none"
+        />
+        {slides.length > 1 ? (
+          <button
+            type="button"
+            aria-label="Later frame"
+            onClick={() => move(1)}
+            className={`${arrowClass} right-1`}
+          >
+            <span aria-hidden="true">›</span>
+          </button>
+        ) : null}
+      </div>
+      <p aria-live="polite" className="text-xs text-stone-600">
+        {label}
+      </p>
+      {neighbors === null && !aroundError ? (
+        <p role="status" className="text-xs text-stone-600">
+          Extra frames are still being chosen.
+        </p>
+      ) : null}
+      {aroundError ? (
+        <p role="alert" className="text-sm text-red-700">
+          {aroundError}
+        </p>
+      ) : null}
+    </div>
   );
+}
+
+function frameSlides(
+  seconds: number,
+  url: string,
+  neighbors: CachedNeighbor[] | null,
+): Slide[] {
+  const slides: Slide[] = [{ id: ANCHOR_ID, seconds, url, anchor: true }];
+  for (const neighbor of neighbors ?? []) {
+    slides.push({
+      id: neighbor.place,
+      seconds: neighbor.seconds,
+      url: neighbor.url,
+      anchor: false,
+    });
+  }
+  slides.sort((left, right) => left.seconds - right.seconds);
+  return slides;
 }
 
 function badgeClass(value: MatchesDrawing): string {

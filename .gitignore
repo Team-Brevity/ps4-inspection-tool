@@ -45,3 +45,6 @@ next-env.d.ts
 
 # copied by scripts/copy-noise-suppressor.mjs
 /public/vendor/web-noise-suppressor/
+
+# mock data
+mock-data.json

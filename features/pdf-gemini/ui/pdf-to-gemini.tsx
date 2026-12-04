@@ -27,6 +27,16 @@ type PdfToGeminiProps = {
   onCaptured: (captured: CapturedExtraction) => void;
   onAttachmentsChanged: () => void;
   onBeginUpload: () => void;
+  // REMOVE before publishing. APP_ENV=test skips Gemini and opens analysis.
+  skipSend?: boolean;
+};
+
+const EMPTY_CAPTURE: CapturedExtraction = {
+  sources: [],
+  floorplans: [],
+  drawings: [],
+  details: [],
+  notes: [],
 };
 
 export function PdfToGemini({
@@ -36,6 +46,7 @@ export function PdfToGemini({
   onCaptured,
   onAttachmentsChanged,
   onBeginUpload,
+  skipSend = false,
 }: PdfToGeminiProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -77,6 +88,12 @@ export function PdfToGemini({
 
   function submit() {
     if (files.length === 0 || phase === "sending" || !videoReady) {
+      return;
+    }
+    // REMOVE before publishing. APP_ENV=test goes straight to the analysis page.
+    if (skipSend) {
+      onCaptured(cached ?? EMPTY_CAPTURE);
+      setPhase("ready");
       return;
     }
     onBeginUpload();

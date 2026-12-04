@@ -28,19 +28,24 @@ export function AnalysisView({
   captured,
   upload,
   video,
+  mockAnalysis = null,
   onBack,
 }: {
   captured: CapturedExtraction;
   upload: VideoUploadRef | null;
   video: Blob | null;
+  // REMOVE before publishing. Skips Gemini and shows mock-data.json.
+  mockAnalysis?: string | null;
   onBack: () => void;
 }) {
   const headingId = useId();
-  const [phase, setPhase] = useState<Phase>({ kind: "uploading" });
+  const [phase, setPhase] = useState<Phase>(
+    mockAnalysis ? { kind: "done", text: mockAnalysis } : { kind: "uploading" },
+  );
   const [stageIndex, setStageIndex] = useState(0);
 
   useEffect(() => {
-    if (!upload || phase.kind !== "uploading") {
+    if (mockAnalysis || !upload || phase.kind !== "uploading") {
       return;
     }
     const abort = new AbortController();
@@ -93,10 +98,10 @@ export function AnalysisView({
       }
     })();
     return () => abort.abort();
-  }, [phase.kind, upload]);
+  }, [mockAnalysis, phase.kind, upload]);
 
   useEffect(() => {
-    if (phase.kind !== "active" || !upload) {
+    if (mockAnalysis || phase.kind !== "active" || !upload) {
       return;
     }
     const abort = new AbortController();
@@ -146,7 +151,7 @@ export function AnalysisView({
       abort.abort();
       clearInterval(timer);
     };
-  }, [captured, phase.kind, upload]);
+  }, [captured, mockAnalysis, phase.kind, upload]);
 
   const showStages = phase.kind === "active";
 

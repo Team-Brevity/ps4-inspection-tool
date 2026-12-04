@@ -5,6 +5,7 @@ import { AnalysisView } from "@/features/pdf-gemini/ui/analysis-view";
 import { ExtractionView } from "@/features/pdf-gemini/ui/extraction-view";
 import { PdfToGemini } from "@/features/pdf-gemini/ui/pdf-to-gemini";
 import type { CapturedExtraction } from "@/features/pdf-gemini/render-extraction";
+import { opensAnalysisOnSend } from "@/features/pdf-gemini/test-analysis";
 import {
   backFromAnalysis,
   clearResults,
@@ -25,7 +26,11 @@ import {
 
 type ReadyVideo = Extract<VideoSelection, { status: "ready" }>;
 
-export function InspectionPanels() {
+export function InspectionPanels({
+  mockAnalysis = null,
+}: {
+  mockAnalysis?: string | null;
+}) {
   const [videoReady, setVideoReady] = useState(false);
   const [readyVideo, setReadyVideo] = useState<ReadyVideo | null>(null);
   const [upload, setUpload] = useState<VideoUploadRef | null>(null);
@@ -130,7 +135,12 @@ export function InspectionPanels() {
   function store(next: CapturedExtraction) {
     setCached(next);
     if (!uploadFailed.current) {
+      const fromAttach = captured === null;
       setCaptured(next);
+      // REMOVE before publishing. Send PDF opens the analysis page when APP_ENV is test.
+      if (opensAnalysisOnSend(mockAnalysis, fromAttach)) {
+        setAnalysing(true);
+      }
     }
   }
 
@@ -166,6 +176,7 @@ export function InspectionPanels() {
             onCaptured={store}
             onAttachmentsChanged={() => setCached(null)}
             onBeginUpload={beginUpload}
+            skipSend={mockAnalysis !== null}
           />
         </section>
       </div>
@@ -185,6 +196,7 @@ export function InspectionPanels() {
           captured={screen.results}
           upload={upload}
           video={readyVideo?.blob ?? null}
+          mockAnalysis={mockAnalysis}
           onBack={leaveAnalysis}
         />
       ) : null}
