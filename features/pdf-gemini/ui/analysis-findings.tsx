@@ -1,9 +1,18 @@
 "use client";
 
 import { type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { detailCaption } from "../detail-links";
 import { openFrameCapture } from "../frame-capture";
 import { cycleIndex, dragStep, formatFrameTime } from "../frame-cycle";
 import { createFrameQueue, type CachedNeighbor, type FrameQueue } from "../frame-queue";
+import {
+  mergeFrames,
+  shotsForComponent,
+  unitEntries,
+  type ManualFrame,
+  type SharedShot,
+} from "../manual-shots";
 import {
   AnalysisParseError,
   matchesDrawingLabel,
@@ -12,9 +21,17 @@ import {
   type AnalysisReason,
   type MatchesDrawing,
 } from "../parse-analysis";
+import { type CapturedExtraction, type CapturedImage } from "../render-extraction";
+import { CaptureDialog, type CapturedFrame } from "./capture-dialog";
 
 const buttonClass =
   "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800";
+
+const actionClass =
+  "h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-50";
+
+const sideClass =
+  "flex min-h-0 min-w-0 flex-col gap-2 overflow-auto rounded-md border border-stone-200 bg-white p-3";
 
 type HeldQueue = {
   video: Blob;
@@ -22,7 +39,14 @@ type HeldQueue = {
   close: () => void;
 };
 
+type ShownImage = CapturedImage & { url: string };
+
+type CaptureRequest =
+  | { kind: "observation"; reasonKey: string; startSeconds: number }
+  | { kind: "unit" };
+
 const ANCHOR_ID = "anchor";
+const NO_FRAMES: ManualFrame[] = [];
 
 const arrowClass =
   "absolute top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md border border-stone-300 bg-white text-lg leading-none text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800";
@@ -32,13 +56,6 @@ type FrameApi = {
   cached: (seconds: number) => string | null;
   requestAround: (seconds: number) => Promise<CachedNeighbor[]>;
   cachedAround: (seconds: number) => CachedNeighbor[] | null;
-};
-
-type Slide = {
-  id: string;
-  seconds: number;
-  url: string;
-  anchor: boolean;
 };
 
 function openHeld(video: Blob): HeldQueue {
@@ -54,16 +71,46 @@ function openHeld(video: Blob): HeldQueue {
   };
 }
 
+function withUrls(items: CapturedImage[]): ShownImage[] {
+  return items.map((item) => ({
+    ...item,
+    url: URL.createObjectURL(item.blob),
+  }));
+}
+
+function drawingsFor(drawings: readonly ShownImage[], componentId: string): ShownImage[] {
+  const id = componentId.trim();
+  return drawings.filter((drawing) => (drawing.name ?? "").trim() === id);
+}
+
+function reasonKey(componentId: string, index: number): string {
+  return `${componentId}\0${index}`;
+}
+
 export function AnalysisFindings({
   text,
   video,
+  captured,
 }: {
   text: string;
   video: Blob | null;
+  captured: CapturedExtraction;
 }) {
   const held = useRef<HeldQueue | null>(null);
   const parsed = readFindings(text);
   const active = parsed.kind === "components" ? video : null;
+  const [seenVideo, setSeenVideo] = useState(video);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sharedShots, setSharedShots] = useState<SharedShot[]>([]);
+  const [manualByReason, setManualByReason] = useState<Record<string, ManualFrame[]>>({});
+  const [capture, setCapture] = useState<CaptureRequest | null>(null);
+
+  if (seenVideo !== video) {
+    setSeenVideo(video);
+    setSharedShots([]);
+    setManualByReason({});
+    setCapture(null);
+  }
 
   useEffect(() => {
     return () => {
@@ -109,73 +156,245 @@ export function AnalysisFindings({
     };
   }, [active]);
 
-  if (parsed.kind === "raw") {
-    return (
-      <pre className="min-h-0 overflow-auto whitespace-pre-wrap rounded-md border border-stone-200 bg-stone-50 p-4 text-sm text-stone-900">
-        {parsed.text}
-      </pre>
-    );
+  const drawings = useShownImages(captured.drawings);
+  const details = useShownImages(captured.details);
+  const components = parsed.kind === "components" ? parsed.components : [];
+  const selected = components.find((component) => component.id === selectedId) ?? null;
+
+  function addManual(key: string, frame: CapturedFrame) {
+    setManualByReason((current) => ({
+      ...current,
+      [key]: [...(current[key] ?? []), { id: crypto.randomUUID(), ...frame }],
+    }));
+  }
+
+  function addShared(shot: Omit<SharedShot, "id">) {
+    setSharedShots((current) => [...current, { id: crypto.randomUUID(), ...shot }]);
   }
 
   return (
-    <section
-      aria-label="Components"
-      className="flex min-h-0 flex-col gap-2 overflow-auto rounded-md border border-stone-200 bg-white p-3"
-    >
-      {parsed.components.length === 0 ? (
-        <p className="text-sm text-stone-600">No components.</p>
-      ) : (
-        parsed.components.map((component) => (
-          <ComponentBox
-            key={component.id}
-            component={component}
+    <>
+      <section aria-label="Components" className={sideClass}>
+        {selected ? (
+          <UnitPane
+            component={selected}
+            drawings={drawings}
             frames={frames}
             video={video}
+            sharedShots={sharedShots}
+            manualByReason={manualByReason}
+            onBack={() => setSelectedId(null)}
+            onCaptureReason={(key, startSeconds) =>
+              setCapture({ kind: "observation", reasonKey: key, startSeconds })
+            }
           />
-        ))
+        ) : parsed.kind === "raw" ? (
+          <pre className="overflow-auto whitespace-pre-wrap rounded-md border border-stone-200 bg-stone-50 p-4 text-sm text-stone-900">
+            {parsed.text}
+          </pre>
+        ) : (
+          <>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setCapture({ kind: "unit" })}
+                disabled={!video || components.length === 0}
+                className={actionClass}
+              >
+                Add screenshot
+              </button>
+              {components.length === 0 ? (
+                <p className="text-sm text-stone-600">None.</p>
+              ) : (
+                components.map((component) => (
+                  <div key={component.id} className="rounded-md border border-stone-200">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(component.id)}
+                      className={`${buttonClass} font-medium`}
+                    >
+                      <span>{component.id}</span>
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <ComponentDetails details={details} />
+          </>
+        )}
+      </section>
+      {capture && video
+        ? createPortal(
+            capture.kind === "observation" ? (
+              <CaptureDialog
+                key={capture.reasonKey}
+                kind="observation"
+                video={video}
+                startSeconds={capture.startSeconds}
+                requestFrame={frames.request}
+                onClose={() => setCapture(null)}
+                onFrame={(frame) => addManual(capture.reasonKey, frame)}
+              />
+            ) : (
+              <CaptureDialog
+                key="unit"
+                kind="unit"
+                video={video}
+                startSeconds={0}
+                requestFrame={frames.request}
+                units={components.map((component) => component.id)}
+                onClose={() => setCapture(null)}
+                onSave={addShared}
+              />
+            ),
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+function useShownImages(images: CapturedImage[]): ShownImage[] {
+  const shown = useMemo(() => withUrls(images), [images]);
+  useEffect(() => {
+    return () => {
+      for (const item of shown) {
+        URL.revokeObjectURL(item.url);
+      }
+    };
+  }, [shown]);
+  return shown;
+}
+
+function UnitPane({
+  component,
+  drawings,
+  frames,
+  video,
+  sharedShots,
+  manualByReason,
+  onBack,
+  onCaptureReason,
+}: {
+  component: AnalysisComponent;
+  drawings: readonly ShownImage[];
+  frames: FrameApi;
+  video: Blob | null;
+  sharedShots: readonly SharedShot[];
+  manualByReason: Record<string, ManualFrame[]>;
+  onBack: () => void;
+  onCaptureReason: (reasonKey: string, startSeconds: number) => void;
+}) {
+  const matches = drawingsFor(drawings, component.id);
+  const linked = shotsForComponent(sharedShots, component.id);
+  const entries = unitEntries(component.reasons, linked);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <button type="button" onClick={onBack} aria-label="Back to components" className={actionClass}>
+        Back
+      </button>
+      <div className="flex flex-col gap-4">
+        <h3 className="text-sm font-medium text-stone-900">{component.id}</h3>
+          {matches.length === 0 ? (
+            <p className="text-sm text-stone-600">No drawing for this component.</p>
+          ) : (
+            matches.map((drawing) => (
+              // Blob URLs cannot go through the image optimizer.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={drawing.url}
+                src={drawing.url}
+                alt={`${component.id}, page ${drawing.page}`}
+                className="w-full rounded-md border border-stone-200 bg-white object-contain"
+              />
+            ))
+          )}
+          {entries.length === 0 ? (
+            <p className="text-sm text-stone-600">No observations.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {entries.map((entry) => {
+                if (entry.kind === "shot") {
+                  return <ShotBox key={entry.shot.id} shot={entry.shot} />;
+                }
+                const reason = component.reasons[entry.index];
+                const key = reasonKey(component.id, entry.index);
+                return (
+                  <ReasonBox
+                    key={key}
+                    reason={reason}
+                    frames={frames}
+                    video={video}
+                    manual={manualByReason[key] ?? NO_FRAMES}
+                    onCapture={() => onCaptureReason(key, reason.seconds)}
+                  />
+                );
+              })}
+            </div>
+          )}
+      </div>
+    </div>
+  );
+}
+
+function ComponentDetails({ details }: { details: readonly ShownImage[] }) {
+  return (
+    <section aria-label="Component details" className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium text-stone-900">Component details</h3>
+      {details.length === 0 ? (
+        <p className="text-sm text-stone-600">None.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {details.map((detail) => {
+            const caption = detailCaption(detail.components, detail.page);
+            return (
+              <li key={detail.url} className="flex flex-col gap-1">
+                <p className="text-sm text-stone-800">{caption}</p>
+                {/* Blob URLs cannot go through the image optimizer. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={detail.url}
+                  alt={caption}
+                  className="w-full rounded-md border border-stone-200 object-contain"
+                />
+              </li>
+            );
+          })}
+        </ul>
       )}
     </section>
   );
 }
 
-function ComponentBox({
-  component,
-  frames,
-  video,
-}: {
-  component: AnalysisComponent;
-  frames: FrameApi;
-  video: Blob | null;
-}) {
+function ShotBox({ shot }: { shot: SharedShot }) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="rounded-md border border-stone-200">
+    <div className="rounded-md border border-stone-200 bg-white">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
-        className={`${buttonClass} font-medium`}
+        className={buttonClass}
       >
-        <span>{component.id}</span>
-        <span className="text-xs font-normal text-stone-600">{open ? "Hide" : "Show"}</span>
+        <span className="flex min-w-0 flex-col items-start gap-1">
+          <span>{shot.title}</span>
+          <span className="text-xs text-stone-600">{formatFrameTime(shot.seconds)}</span>
+        </span>
+        <span className="shrink-0 text-xs text-stone-600">{open ? "Hide" : "Show"}</span>
       </button>
       {open ? (
-        <div id={panelId} className="flex flex-col gap-2 border-t border-stone-200 p-2">
-          {component.reasons.length === 0 ? (
-            <p className="text-sm text-stone-600">No observations.</p>
-          ) : (
-            component.reasons.map((reason, index) => (
-              <ReasonBox
-                key={`${reason.timestamp}-${index}`}
-                reason={reason}
-                frames={frames}
-                video={video}
-              />
-            ))
-          )}
+        <div id={panelId} className="border-t border-stone-200 p-2">
+          {/* Blob URLs cannot go through the image optimizer. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={shot.url}
+            alt={shot.title}
+            className="w-full rounded-md object-contain"
+          />
         </div>
       ) : null}
     </div>
@@ -186,10 +405,14 @@ function ReasonBox({
   reason,
   frames,
   video,
+  manual,
+  onCapture,
 }: {
   reason: AnalysisReason;
   frames: FrameApi;
   video: Blob | null;
+  manual: readonly ManualFrame[];
+  onCapture: () => void;
 }) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -203,7 +426,7 @@ function ReasonBox({
   }
 
   return (
-    <div className="rounded-md border border-stone-200">
+    <div className="rounded-md border border-stone-200 bg-white">
       <button
         type="button"
         aria-expanded={open}
@@ -223,13 +446,19 @@ function ReasonBox({
         <span className="shrink-0 text-xs text-stone-600">{open ? "Hide" : "Show"}</span>
       </button>
       {open ? (
-        <div id={panelId} className="border-t border-stone-200 p-2">
+        <div id={panelId} className="flex flex-col gap-2 border-t border-stone-200 p-2">
+          {video ? (
+            <button type="button" onClick={onCapture} className={actionClass}>
+              Take screenshot
+            </button>
+          ) : null}
           <ReasonFrame
             seconds={reason.seconds}
             timestamp={reason.timestamp}
             frames={frames}
             video={video}
             initialUrl={preview}
+            manual={manual}
           />
         </div>
       ) : null}
@@ -243,12 +472,14 @@ function ReasonFrame({
   frames,
   video,
   initialUrl,
+  manual,
 }: {
   seconds: number;
   timestamp: string;
   frames: FrameApi;
   video: Blob | null;
   initialUrl: string | null;
+  manual: readonly ManualFrame[];
 }) {
   const [url, setUrl] = useState<string | null>(initialUrl);
   const [error, setError] = useState<string | null>(null);
@@ -258,6 +489,17 @@ function ReasonFrame({
   const [aroundError, setAroundError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState(ANCHOR_ID);
   const drag = useRef<{ x: number } | null>(null);
+  const manualCount = useRef(manual.length);
+
+  useEffect(() => {
+    if (manual.length > manualCount.current) {
+      const latest = manual[manual.length - 1];
+      if (latest) {
+        setSelectedId(latest.id);
+      }
+    }
+    manualCount.current = manual.length;
+  }, [manual]);
 
   useEffect(() => {
     if (!video || url) {
@@ -305,7 +547,17 @@ function ReasonFrame({
     };
   }, [frames, neighbors, seconds, video]);
 
-  const slides = url ? frameSlides(seconds, url, neighbors) : [];
+  const slides = url
+    ? mergeFrames(
+        { id: ANCHOR_ID, seconds, url },
+        (neighbors ?? []).map((neighbor) => ({
+          id: neighbor.place,
+          seconds: neighbor.seconds,
+          url: neighbor.url,
+        })),
+        manual,
+      )
+    : [];
   const selectedIndex = Math.max(
     0,
     slides.findIndex((slide) => slide.id === selectedId),
@@ -352,7 +604,7 @@ function ReasonFrame({
   if (!url || !selected) {
     return <p className="text-sm text-stone-600">Capturing frame…</p>;
   }
-  const label = selected.anchor ? timestamp : formatFrameTime(selected.seconds);
+  const label = selected.role === "anchor" ? timestamp : formatFrameTime(selected.seconds);
   return (
     <div className="flex flex-col gap-1">
       <div className="relative">
@@ -405,24 +657,6 @@ function ReasonFrame({
       ) : null}
     </div>
   );
-}
-
-function frameSlides(
-  seconds: number,
-  url: string,
-  neighbors: CachedNeighbor[] | null,
-): Slide[] {
-  const slides: Slide[] = [{ id: ANCHOR_ID, seconds, url, anchor: true }];
-  for (const neighbor of neighbors ?? []) {
-    slides.push({
-      id: neighbor.place,
-      seconds: neighbor.seconds,
-      url: neighbor.url,
-      anchor: false,
-    });
-  }
-  slides.sort((left, right) => left.seconds - right.seconds);
-  return slides;
 }
 
 function badgeClass(value: MatchesDrawing): string {
