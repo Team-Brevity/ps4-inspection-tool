@@ -11,12 +11,13 @@ export type CapturedNeighbor = {
 
 export type FrameCapture = {
   capture: (seconds: number) => Promise<Blob>;
+  captureFull: (seconds: number) => Promise<Blob>;
   around: (seconds: number) => Promise<CapturedNeighbor[]>;
   close: () => void;
 };
 
 type Pending =
-  | { kind: "frame"; resolve: (blob: Blob) => void; reject: (error: Error) => void }
+  | { kind: "frame" | "full"; resolve: (blob: Blob) => void; reject: (error: Error) => void }
   | {
       kind: "around";
       resolve: (frames: CapturedNeighbor[]) => void;
@@ -61,7 +62,7 @@ export function openFrameCapture(file: Blob): FrameCapture {
     const job = pending.get(message.id);
     pending.delete(message.id);
     if (message.type === "frame") {
-      if (job?.kind === "frame") {
+      if (job?.kind === "frame" || job?.kind === "full") {
         job.resolve(new Blob([message.image], { type: "image/jpeg" }));
       }
       return;
@@ -95,20 +96,27 @@ export function openFrameCapture(file: Blob): FrameCapture {
     },
   );
 
+  function postFrame(seconds: number, type: "frame" | "full") {
+    const id = String(++seq);
+    return ready.then(
+      () =>
+        new Promise<Blob>((resolve, reject) => {
+          if (closed) {
+            reject(new Error("Closed."));
+            return;
+          }
+          pending.set(id, { kind: type, resolve, reject });
+          worker.postMessage({ type, id, seconds });
+        }),
+    );
+  }
+
   return {
     capture(seconds) {
-      const id = String(++seq);
-      return ready.then(
-        () =>
-          new Promise<Blob>((resolve, reject) => {
-            if (closed) {
-              reject(new Error("Closed."));
-              return;
-            }
-            pending.set(id, { kind: "frame", resolve, reject });
-            worker.postMessage({ type: "frame", id, seconds });
-          }),
-      );
+      return postFrame(seconds, "frame");
+    },
+    captureFull(seconds) {
+      return postFrame(seconds, "full");
     },
     around(seconds) {
       const id = String(++seq);

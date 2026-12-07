@@ -1,6 +1,6 @@
 "use client";
 
-import { type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type DragEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { detailCaption } from "../detail-links";
 import { openFrameCapture } from "../frame-capture";
@@ -22,6 +22,7 @@ import {
   type MatchesDrawing,
 } from "../parse-analysis";
 import { type CapturedExtraction, type CapturedImage } from "../render-extraction";
+import { encodeImageDrag, IMAGE_DRAG_TYPE, type ImageDrag } from "../template-fields";
 import { CaptureDialog, type CapturedFrame } from "./capture-dialog";
 
 const buttonClass =
@@ -36,6 +37,7 @@ const sideClass =
 type HeldQueue = {
   video: Blob;
   queue: FrameQueue;
+  captureFull: (seconds: number) => Promise<Blob>;
   close: () => void;
 };
 
@@ -51,11 +53,12 @@ const NO_FRAMES: ManualFrame[] = [];
 const arrowClass =
   "absolute top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md border border-stone-300 bg-white text-lg leading-none text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800";
 
-type FrameApi = {
+export type FrameApi = {
   request: (seconds: number) => Promise<string>;
   cached: (seconds: number) => string | null;
   requestAround: (seconds: number) => Promise<CachedNeighbor[]>;
   cachedAround: (seconds: number) => CachedNeighbor[] | null;
+  captureFull: (seconds: number) => Promise<Blob>;
 };
 
 function openHeld(video: Blob): HeldQueue {
@@ -64,11 +67,71 @@ function openHeld(video: Blob): HeldQueue {
   return {
     video,
     queue,
+    captureFull: session.captureFull,
     close() {
       queue.dispose();
       session.close();
     },
   };
+}
+
+export function useAnalysisFrames(video: Blob | null): FrameApi {
+  const held = useRef<HeldQueue | null>(null);
+
+  useEffect(() => {
+    return () => {
+      held.current?.close();
+      held.current = null;
+    };
+  }, [video]);
+
+  return useMemo<FrameApi>(() => {
+    function session() {
+      if (!video) {
+        return null;
+      }
+      if (!held.current || held.current.video !== video) {
+        held.current?.close();
+        held.current = openHeld(video);
+      }
+      return held.current;
+    }
+    return {
+      request(seconds) {
+        const current = session();
+        if (!current) {
+          return Promise.reject(new Error("Video is not available."));
+        }
+        return current.queue.request(seconds);
+      },
+      cached(seconds) {
+        if (!held.current || held.current.video !== video) {
+          return null;
+        }
+        return held.current.queue.cached(seconds);
+      },
+      requestAround(seconds) {
+        const current = session();
+        if (!current) {
+          return Promise.reject(new Error("Video is not available."));
+        }
+        return current.queue.requestAround(seconds);
+      },
+      cachedAround(seconds) {
+        if (!held.current || held.current.video !== video) {
+          return null;
+        }
+        return held.current.queue.cachedAround(seconds);
+      },
+      captureFull(seconds) {
+        const current = session();
+        if (!current) {
+          return Promise.reject(new Error("Video is not available."));
+        }
+        return current.captureFull(seconds);
+      },
+    };
+  }, [video]);
 }
 
 function withUrls(items: CapturedImage[]): ShownImage[] {
@@ -91,14 +154,14 @@ export function AnalysisFindings({
   text,
   video,
   captured,
+  frames,
 }: {
   text: string;
   video: Blob | null;
   captured: CapturedExtraction;
+  frames: FrameApi;
 }) {
-  const held = useRef<HeldQueue | null>(null);
   const parsed = readFindings(text);
-  const active = parsed.kind === "components" ? video : null;
   const [seenVideo, setSeenVideo] = useState(video);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sharedShots, setSharedShots] = useState<SharedShot[]>([]);
@@ -111,50 +174,6 @@ export function AnalysisFindings({
     setManualByReason({});
     setCapture(null);
   }
-
-  useEffect(() => {
-    return () => {
-      held.current?.close();
-      held.current = null;
-    };
-  }, [active]);
-
-  const frames = useMemo<FrameApi>(() => {
-    return {
-      request(seconds) {
-        if (!active) {
-          return Promise.reject(new Error("Video is not available."));
-        }
-        if (!held.current || held.current.video !== active) {
-          held.current?.close();
-          held.current = openHeld(active);
-        }
-        return held.current.queue.request(seconds);
-      },
-      cached(seconds) {
-        if (!held.current || held.current.video !== active) {
-          return null;
-        }
-        return held.current.queue.cached(seconds);
-      },
-      requestAround(seconds) {
-        if (!active) {
-          return Promise.reject(new Error("Video is not available."));
-        }
-        if (!held.current || held.current.video !== active) {
-          held.current?.close();
-          held.current = openHeld(active);
-        }
-        return held.current.queue.requestAround(seconds);
-      },
-      cachedAround(seconds) {
-        if (!held.current || held.current.video !== active) {
-          return null;
-        }
-        return held.current.queue.cachedAround(seconds);
-      },
-    };
-  }, [active]);
 
   const drawings = useShownImages(captured.drawings);
   const details = useShownImages(captured.details);
@@ -306,7 +325,17 @@ function UnitPane({
                 key={drawing.url}
                 src={drawing.url}
                 alt={`${component.id}, page ${drawing.page}`}
-                className="w-full rounded-md border border-stone-200 bg-white object-contain"
+                draggable
+                onDragStart={(event) =>
+                  dragStart(event, {
+                    kind: "crop",
+                    sourceIndex: drawing.sourceIndex,
+                    page: drawing.page,
+                    box: drawing.box,
+                    alt: `${component.id}, page ${drawing.page}`,
+                  })
+                }
+                className="w-full cursor-grab rounded-md border border-stone-200 bg-white object-contain"
               />
             ))
           )}
@@ -356,7 +385,17 @@ function ComponentDetails({ details }: { details: readonly ShownImage[] }) {
                 <img
                   src={detail.url}
                   alt={caption}
-                  className="w-full rounded-md border border-stone-200 object-contain"
+                  draggable
+                  onDragStart={(event) =>
+                    dragStart(event, {
+                      kind: "crop",
+                      sourceIndex: detail.sourceIndex,
+                      page: detail.page,
+                      box: detail.box,
+                      alt: caption,
+                    })
+                  }
+                  className="w-full cursor-grab rounded-md border border-stone-200 object-contain"
                 />
               </li>
             );
@@ -393,7 +432,11 @@ function ShotBox({ shot }: { shot: SharedShot }) {
           <img
             src={shot.url}
             alt={shot.title}
-            className="w-full rounded-md object-contain"
+            draggable
+            onDragStart={(event) =>
+              dragStart(event, { kind: "frame", seconds: shot.seconds, alt: shot.title })
+            }
+            className="w-full cursor-grab rounded-md object-contain"
           />
         </div>
       ) : null}
@@ -576,7 +619,6 @@ function ReasonFrame({
       return;
     }
     drag.current = { x: event.clientX };
-    event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function onPointerUp(event: PointerEvent<HTMLImageElement>) {
@@ -623,13 +665,21 @@ function ReasonFrame({
         <img
           src={selected.url}
           alt={`Frame at ${label}`}
-          draggable={false}
+          draggable
+          onDragStart={(event) => {
+            drag.current = null;
+            dragStart(event, {
+              kind: "frame",
+              seconds: selected.seconds,
+              alt: `Frame at ${label}`,
+            });
+          }}
           onPointerDown={onPointerDown}
           onPointerUp={onPointerUp}
           onPointerCancel={() => {
             drag.current = null;
           }}
-          className="w-full touch-none rounded-md object-contain select-none"
+          className="w-full cursor-grab touch-none rounded-md object-contain select-none"
         />
         {slides.length > 1 ? (
           <button
@@ -657,6 +707,11 @@ function ReasonFrame({
       ) : null}
     </div>
   );
+}
+
+function dragStart(event: DragEvent<HTMLImageElement>, drag: ImageDrag) {
+  event.dataTransfer.effectAllowed = "copy";
+  event.dataTransfer.setData(IMAGE_DRAG_TYPE, encodeImageDrag(drag));
 }
 
 function badgeClass(value: MatchesDrawing): string {

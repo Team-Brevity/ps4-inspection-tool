@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { buildAnalyseForm } from "../analyse-request";
 import type { CapturedExtraction } from "../render-extraction";
 import type { VideoUploadRef } from "../video-upload";
-import { AnalysisFindings } from "./analysis-findings";
+import { AnalysisFindings, useAnalysisFrames } from "./analysis-findings";
+import { DrawingLayout } from "./drawing-layout";
 
 const STAGES = [
   "Analysing video",
@@ -53,6 +54,7 @@ export function AnalysisView({
         : { kind: "uploading" },
   );
   const [stageIndex, setStageIndex] = useState(0);
+  const frames = useAnalysisFrames(video);
 
   useEffect(() => {
     if (mockAnalysis || !upload || phase.kind !== "uploading") {
@@ -213,11 +215,11 @@ export function AnalysisView({
         <div className="grid h-[70vh] min-h-0 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[3fr_1fr] md:grid-rows-1">
           <section
             aria-label="Drawing layout"
-            className="min-h-0 min-w-0 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-4"
+            className="relative h-full min-h-0 min-w-0 overflow-hidden rounded-md border border-stone-200 bg-stone-50"
           >
-            <h3 className="text-sm font-medium text-stone-600">Drawing layout</h3>
+            <DrawingLayout captured={captured} captureFrame={video ? frames.captureFull : null} />
           </section>
-          <AnalysisFindings text={phase.text} video={video} captured={captured} />
+          <AnalysisFindings text={phase.text} video={video} captured={captured} frames={frames} />
         </div>
       ) : null}
     </section>

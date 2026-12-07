@@ -15,6 +15,7 @@ import {
 } from "./frame-score";
 
 const JPEG_QUALITY = 0.7;
+const FULL_JPEG_QUALITY = 0.92;
 const NO_PICTURE = "This video has no picture.";
 const NO_FRAME = "Could not read this frame.";
 
@@ -51,6 +52,10 @@ scope.onmessage = (event: MessageEvent<FrameWorkerRequest>) => {
   }
   if (message.type === "around") {
     void scanAround(message.id, message.seconds);
+    return;
+  }
+  if (message.type === "full") {
+    void grabFull(message.id, message.seconds);
     return;
   }
   void grab(message.id, message.seconds);
@@ -131,6 +136,31 @@ function closeVideo() {
   }
   if (!opening) {
     scope.postMessage({ type: "closed" });
+  }
+}
+
+async function grabFull(id: string, seconds: number) {
+  if (!videoTrack || closing) {
+    scope.postMessage({ type: "error", id, error: NO_FRAME });
+    return;
+  }
+  let fullSink: CanvasSink | null = null;
+  try {
+    const width = Math.max(2, Math.round(await videoTrack.getDisplayWidth()));
+    const height = Math.max(2, Math.round(await videoTrack.getDisplayHeight()));
+    if (closing) {
+      return;
+    }
+    fullSink = new CanvasSink(videoTrack, { width, height, fit: "fill" });
+    const image = await jpegAt(fullSink, seconds, FULL_JPEG_QUALITY);
+    if (closing) {
+      return;
+    }
+    scope.postMessage({ type: "frame", id, image }, [image]);
+  } catch (caught: unknown) {
+    postFailure(id, caught);
+  } finally {
+    fullSink = null;
   }
 }
 
@@ -270,21 +300,28 @@ function postFailure(id: string, caught: unknown) {
   });
 }
 
-async function jpegAt(source: CanvasSink, seconds: number): Promise<ArrayBuffer> {
+async function jpegAt(
+  source: CanvasSink,
+  seconds: number,
+  quality = JPEG_QUALITY,
+): Promise<ArrayBuffer> {
   const wrapped = await source.getCanvas(seconds);
   if (!wrapped) {
     throw new Error(NO_FRAME);
   }
-  return canvasJpeg(wrapped.canvas);
+  return canvasJpeg(wrapped.canvas, quality);
 }
 
-async function canvasJpeg(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<ArrayBuffer> {
+async function canvasJpeg(
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+  quality: number,
+): Promise<ArrayBuffer> {
   if (!("convertToBlob" in canvas)) {
     throw new Error(NO_FRAME);
   }
   const blob = await canvas.convertToBlob({
     type: "image/jpeg",
-    quality: JPEG_QUALITY,
+    quality,
   });
   return blob.arrayBuffer();
 }
