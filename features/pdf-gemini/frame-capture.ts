@@ -17,7 +17,7 @@ export type FrameCapture = {
 };
 
 type Pending =
-  | { kind: "frame" | "full"; resolve: (blob: Blob) => void; reject: (error: Error) => void }
+  | { kind: "frame"; resolve: (blob: Blob) => void; reject: (error: Error) => void }
   | {
       kind: "around";
       resolve: (frames: CapturedNeighbor[]) => void;
@@ -68,7 +68,7 @@ export function openFrameCapture(file: Blob): FrameCapture {
     const job = pending.get(message.id);
     pending.delete(message.id);
     if (message.type === "frame") {
-      if (job?.kind === "frame" || job?.kind === "full") {
+      if (job?.kind === "frame") {
         job.resolve(new Blob([message.image], { type: "image/jpeg" }));
       }
       return;
@@ -102,7 +102,7 @@ export function openFrameCapture(file: Blob): FrameCapture {
     },
   );
 
-  function postFrame(seconds: number, type: "frame" | "full") {
+  function postFrame(seconds: number, preview: boolean) {
     const id = String(++seq);
     return ready.then(
       () =>
@@ -111,18 +111,18 @@ export function openFrameCapture(file: Blob): FrameCapture {
             reject(new Error("Closed."));
             return;
           }
-          pending.set(id, { kind: type, resolve, reject });
-          worker.postMessage({ type, id, seconds });
+          pending.set(id, { kind: "frame", resolve, reject });
+          worker.postMessage({ type: "frame", id, seconds, preview });
         }),
     );
   }
 
   return {
     capture(seconds) {
-      return postFrame(seconds, "frame");
+      return postFrame(seconds, true);
     },
     captureFull(seconds) {
-      return postFrame(seconds, "full");
+      return postFrame(seconds, false);
     },
     around(seconds) {
       const id = String(++seq);

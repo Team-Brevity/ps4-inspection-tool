@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   TransformComponent,
   TransformWrapper,
@@ -331,27 +332,24 @@ export function DrawingLayout({
       return;
     }
     const id = crypto.randomUUID();
-    const previewUrl = await copyPreview(drag);
     let accepted = false;
-    setImagesByName((current) => {
-      const placed = placeImage(
-        current[name] ?? [],
-        { id, alt: drag.alt, url: previewUrl },
-        max,
-      );
-      if (!placed) {
-        return current;
-      }
-      accepted = true;
-      return { ...current, [name]: placed };
+    flushSync(() => {
+      setImagesByName((current) => {
+        const placed = placeImage(current[name] ?? [], { id, alt: drag.alt, url: null }, max);
+        if (!placed) {
+          return current;
+        }
+        accepted = true;
+        return { ...current, [name]: placed };
+      });
     });
     if (!accepted) {
-      if (previewUrl) {
-        forget(previewUrl);
-      }
       return;
     }
     try {
+      if (drag.kind === "frame" && drag.previewUrl) {
+        await showPreview(name, id, drag.previewUrl);
+      }
       const blob = await captureDrag(drag);
       if (!mounted.current) {
         return;
@@ -378,9 +376,6 @@ export function DrawingLayout({
       if (!mounted.current) {
         return;
       }
-      if (previewUrl) {
-        return;
-      }
       setImagesByName((current) => ({
         ...current,
         [name]: removeImage(current[name] ?? [], id),
@@ -389,22 +384,25 @@ export function DrawingLayout({
     }
   }
 
-  async function copyPreview(drag: ImageDrag): Promise<string | null> {
-    if (drag.kind !== "frame" || !drag.previewUrl) {
-      return null;
+  async function showPreview(name: string, id: string, previewUrl: string) {
+    const response = await fetch(previewUrl);
+    if (!response.ok || !mounted.current) {
+      return;
     }
-    try {
-      const response = await fetch(drag.previewUrl);
-      if (!response.ok) {
-        return null;
+    const preview = await response.blob();
+    const shown = URL.createObjectURL(preview);
+    urls.current.add(shown);
+    setImagesByName((current) => {
+      const items = current[name] ?? [];
+      if (!items.some((item) => item.id === id)) {
+        queueMicrotask(() => forget(shown));
+        return current;
       }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      urls.current.add(url);
-      return url;
-    } catch {
-      return null;
-    }
+      return {
+        ...current,
+        [name]: items.map((item) => (item.id === id ? { ...item, url: shown } : item)),
+      };
+    });
   }
 
   async function captureDrag(drag: ImageDrag): Promise<Blob> {

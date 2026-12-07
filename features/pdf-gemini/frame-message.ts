@@ -8,8 +8,7 @@ export type AroundFrame = {
 
 export type FrameWorkerRequest =
   | { type: "open"; video: ArrayBuffer }
-  | { type: "frame"; id: string; seconds: number }
-  | { type: "full"; id: string; seconds: number }
+  | { type: "frame"; id: string; seconds: number; preview: boolean }
   | { type: "around"; id: string; seconds: number }
   | { type: "close" };
 

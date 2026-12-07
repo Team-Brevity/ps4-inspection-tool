@@ -29,7 +29,14 @@ type AroundJob = {
   reject: (error: Error) => void;
 };
 
-type Job = FrameJob | AroundJob;
+type PlaceJob = {
+  kind: "place";
+  seconds: number;
+  resolve: (blob: Blob) => void;
+  reject: (error: Error) => void;
+};
+
+type Job = FrameJob | AroundJob | PlaceJob;
 
 const browserUrls: FrameUrls = {
   create: (blob) => URL.createObjectURL(blob),
@@ -41,6 +48,7 @@ const NO_FRAME = "Could not read this frame.";
 
 export type FrameQueue = {
   request: (seconds: number) => Promise<string>;
+  requestPlace: (seconds: number) => Promise<Blob>;
   cached: (seconds: number) => string | null;
   requestAround: (seconds: number) => Promise<CachedNeighbor[]>;
   cachedAround: (seconds: number) => CachedNeighbor[] | null;
@@ -51,6 +59,7 @@ export function createFrameQueue(
   capture: (seconds: number) => Promise<Blob>,
   urls: FrameUrls = browserUrls,
   around?: AroundCapture,
+  place?: (seconds: number) => Promise<Blob>,
 ): FrameQueue {
   const cache = new Map<number, string>();
   const aroundCache = new Map<number, CachedNeighbor[]>();
@@ -63,7 +72,7 @@ export function createFrameQueue(
   function fail(job: Job, error: unknown) {
     if (job.kind === "frame") {
       inflight.delete(job.seconds);
-    } else {
+    } else if (job.kind === "around") {
       aroundInflight.delete(job.seconds);
     }
     job.reject(error instanceof Error ? error : new Error(NO_FRAME));
@@ -80,6 +89,10 @@ export function createFrameQueue(
     running = true;
     if (job.kind === "frame") {
       runFrame(job);
+      return;
+    }
+    if (job.kind === "place") {
+      runPlace(job);
       return;
     }
     runAround(job);
@@ -108,6 +121,40 @@ export function createFrameQueue(
         running = false;
         pump();
         job.resolve(url);
+      },
+      (error: unknown) => {
+        running = false;
+        fail(job, error);
+        pump();
+      },
+    );
+  }
+
+  function runPlace(job: PlaceJob) {
+    if (!place) {
+      running = false;
+      fail(job, new Error(NO_FRAME));
+      pump();
+      return;
+    }
+    let result: Promise<Blob>;
+    try {
+      result = place(job.seconds);
+    } catch (error: unknown) {
+      running = false;
+      fail(job, error);
+      pump();
+      return;
+    }
+    void Promise.resolve(result).then(
+      (blob) => {
+        running = false;
+        if (disposed) {
+          job.reject(new Error(CLOSED));
+          return;
+        }
+        pump();
+        job.resolve(blob);
       },
       (error: unknown) => {
         running = false;
@@ -187,6 +234,20 @@ export function createFrameQueue(
     },
     cached(seconds) {
       return cache.get(seconds) ?? null;
+    },
+    requestPlace(seconds) {
+      if (disposed) {
+        return Promise.reject(new Error(CLOSED));
+      }
+      let resolveJob: (blob: Blob) => void = () => {};
+      let rejectJob: (error: Error) => void = () => {};
+      const promise = new Promise<Blob>((resolve, reject) => {
+        resolveJob = resolve;
+        rejectJob = reject;
+      });
+      pending.push({ kind: "place", seconds, resolve: resolveJob, reject: rejectJob });
+      pump();
+      return promise;
     },
     requestAround(seconds) {
       if (disposed) {

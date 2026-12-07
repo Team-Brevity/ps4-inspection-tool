@@ -63,11 +63,18 @@ export type FrameApi = {
 
 function openHeld(video: Blob): HeldQueue {
   const session = openFrameCapture(video);
-  const queue = createFrameQueue(session.capture, undefined, session.around);
+  const queue = createFrameQueue(
+    session.capture,
+    undefined,
+    session.around,
+    session.captureFull,
+  );
   return {
     video,
     queue,
-    captureFull: session.captureFull,
+    captureFull(seconds) {
+      return queue.requestPlace(seconds);
+    },
     close() {
       queue.dispose();
       session.close();
@@ -438,7 +445,7 @@ function ShotBox({ shot }: { shot: SharedShot }) {
                 kind: "frame",
                 seconds: shot.seconds,
                 alt: shot.title,
-                previewUrl: event.currentTarget.src,
+                previewUrl: shot.url,
               })
             }
             className="w-full cursor-grab rounded-md object-contain"
@@ -677,7 +684,7 @@ function ReasonFrame({
               kind: "frame",
               seconds: selected.seconds,
               alt: `Frame at ${label}`,
-              previewUrl: event.currentTarget.src,
+              previewUrl: selected.url,
             });
           }}
           onPointerDown={onPointerDown}

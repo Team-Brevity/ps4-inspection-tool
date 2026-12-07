@@ -15,7 +15,7 @@ import {
 } from "./frame-score";
 
 const JPEG_QUALITY = 0.7;
-const FULL_JPEG_QUALITY = 0.92;
+const DROP_JPEG_QUALITY = 0.92;
 const NO_PICTURE = "This video has no picture.";
 const NO_FRAME = "Could not read this frame.";
 
@@ -54,11 +54,7 @@ scope.onmessage = (event: MessageEvent<FrameWorkerRequest>) => {
     void scanAround(message.id, message.seconds);
     return;
   }
-  if (message.type === "full") {
-    void grabFull(message.id, message.seconds);
-    return;
-  }
-  void grab(message.id, message.seconds);
+  void grab(message.id, message.seconds, message.preview !== false);
 };
 
 async function openVideo(video: ArrayBuffer) {
@@ -137,92 +133,21 @@ function closeVideo() {
   }
 }
 
-const fullFrames = new Map<number, ArrayBuffer>();
-let tail: Promise<void> = Promise.resolve();
-
-function frameKey(seconds: number): number {
-  return Math.round(seconds * 1000);
-}
-
-function withSink<T>(job: () => Promise<T>): Promise<T> {
-  const run = tail.then(job, job);
-  tail = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
-}
-
-function sendFrame(id: string, image: ArrayBuffer) {
-  const copy = image.slice(0);
-  scope.postMessage({ type: "frame", id, image: copy }, [copy]);
-}
-
-async function drawFull(seconds: number): Promise<HTMLCanvasElement | OffscreenCanvas> {
-  if (!sink) {
-    throw new Error(NO_FRAME);
-  }
-  const wrapped = await sink.getCanvas(seconds);
-  if (!wrapped) {
-    throw new Error(NO_FRAME);
-  }
-  const full = await canvasJpeg(wrapped.canvas, FULL_JPEG_QUALITY);
-  fullFrames.set(frameKey(seconds), full);
-  return wrapped.canvas;
-}
-
-async function grabFull(id: string, seconds: number) {
-  const cached = fullFrames.get(frameKey(seconds));
-  if (cached && !closing) {
-    sendFrame(id, cached);
+async function grab(id: string, seconds: number, preview: boolean) {
+  if (!sink || closing) {
+    scope.postMessage({ type: "error", id, error: NO_FRAME });
     return;
   }
-  return withSink(async () => {
+  try {
+    const image = await paint(seconds, preview);
     if (closing) {
       scope.postMessage({ type: "error", id, error: NO_FRAME });
       return;
     }
-    try {
-      const cached = fullFrames.get(frameKey(seconds));
-      if (cached) {
-        sendFrame(id, cached);
-        return;
-      }
-      if (!sink) {
-        scope.postMessage({ type: "error", id, error: NO_FRAME });
-        return;
-      }
-      await drawFull(seconds);
-      const image = fullFrames.get(frameKey(seconds));
-      if (!image || closing) {
-        scope.postMessage({ type: "error", id, error: NO_FRAME });
-        return;
-      }
-      sendFrame(id, image);
-    } catch (caught: unknown) {
-      postFailure(id, caught);
-    }
-  });
-}
-
-async function grab(id: string, seconds: number) {
-  return withSink(async () => {
-    if (!sink || closing) {
-      scope.postMessage({ type: "error", id, error: NO_FRAME });
-      return;
-    }
-    try {
-      const canvas = await drawFull(seconds);
-      if (closing) {
-        scope.postMessage({ type: "error", id, error: NO_FRAME });
-        return;
-      }
-      const image = await previewJpeg(canvas);
-      scope.postMessage({ type: "frame", id, image }, [image]);
-    } catch (caught: unknown) {
-      postFailure(id, caught);
-    }
-  });
+    scope.postMessage({ type: "frame", id, image }, [image]);
+  } catch (caught: unknown) {
+    postFailure(id, caught);
+  }
 }
 
 async function scanAround(id: string, seconds: number) {
@@ -309,8 +234,7 @@ async function encodeWinner(
   if (!winner || !sink) {
     return null;
   }
-  const canvas = await withSink(() => drawFull(winner.seconds));
-  const image = await previewJpeg(canvas);
+  const image = await paint(winner.seconds, true);
   return { seconds: winner.seconds, place, image };
 }
 
@@ -351,44 +275,36 @@ function postFailure(id: string, caught: unknown) {
   });
 }
 
-async function previewJpeg(
-  canvas: HTMLCanvasElement | OffscreenCanvas,
-): Promise<ArrayBuffer> {
-  const longEdge = Math.max(canvas.width, canvas.height);
-  if (longEdge <= ANALYSIS_LONG_EDGE) {
-    return canvasJpeg(canvas, JPEG_QUALITY);
+async function paint(seconds: number, preview: boolean): Promise<ArrayBuffer> {
+  if (!sink) {
+    throw new Error(NO_FRAME);
   }
-  const scale = ANALYSIS_LONG_EDGE / longEdge;
+  const wrapped = await sink.getCanvas(seconds);
+  if (!wrapped) {
+    throw new Error(NO_FRAME);
+  }
+  const copy = preview ? copyCanvas(wrapped.canvas, ANALYSIS_LONG_EDGE) : copyCanvas(wrapped.canvas, null);
+  return canvasJpeg(copy, preview ? JPEG_QUALITY : DROP_JPEG_QUALITY);
+}
+
+function copyCanvas(
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+  longEdge: number | null,
+): OffscreenCanvas {
+  const longest = Math.max(canvas.width, canvas.height);
+  const scale = longEdge !== null && longest > longEdge ? longEdge / longest : 1;
   const width = Math.max(2, Math.round(canvas.width * scale));
   const height = Math.max(2, Math.round(canvas.height * scale));
-  const small = new OffscreenCanvas(width, height);
-  const context = small.getContext("2d");
+  const copy = new OffscreenCanvas(width, height);
+  const context = copy.getContext("2d");
   if (!context) {
     throw new Error(NO_FRAME);
   }
   context.drawImage(canvas, 0, 0, width, height);
-  return canvasJpeg(small, JPEG_QUALITY);
+  return copy;
 }
 
-async function jpegAt(
-  source: CanvasSink,
-  seconds: number,
-  quality = JPEG_QUALITY,
-): Promise<ArrayBuffer> {
-  const wrapped = await source.getCanvas(seconds);
-  if (!wrapped) {
-    throw new Error(NO_FRAME);
-  }
-  return canvasJpeg(wrapped.canvas, quality);
-}
-
-async function canvasJpeg(
-  canvas: HTMLCanvasElement | OffscreenCanvas,
-  quality: number,
-): Promise<ArrayBuffer> {
-  if (!("convertToBlob" in canvas)) {
-    throw new Error(NO_FRAME);
-  }
+async function canvasJpeg(canvas: OffscreenCanvas, quality: number): Promise<ArrayBuffer> {
   const blob = await canvas.convertToBlob({
     type: "image/jpeg",
     quality,

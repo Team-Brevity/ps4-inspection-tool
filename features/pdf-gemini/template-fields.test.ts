@@ -143,7 +143,12 @@ describe("removeImage", () => {
 
 describe("image drag payload", () => {
   it("round-trips a frame and a crop", () => {
-    const frame = { kind: "frame" as const, seconds: 12.5, alt: "Frame at 0:12.5" };
+    const frame = {
+      kind: "frame" as const,
+      seconds: 12.5,
+      alt: "Frame at 0:12.5",
+      previewUrl: "blob:frame",
+    };
     const crop = {
       kind: "crop" as const,
       sourceIndex: 1,

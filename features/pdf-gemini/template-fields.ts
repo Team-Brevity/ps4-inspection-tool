@@ -134,12 +134,17 @@ export function decodeImageDrag(raw: string): ImageDrag | null {
     if (typeof record.seconds !== "number" || !Number.isFinite(record.seconds) || record.seconds < 0) {
       return null;
     }
-    const previewUrl = typeof record.previewUrl === "string" && record.previewUrl !== ""
-      ? record.previewUrl
-      : undefined;
-    return previewUrl
-      ? { kind: "frame", seconds: record.seconds, alt: record.alt, previewUrl }
-      : { kind: "frame", seconds: record.seconds, alt: record.alt };
+    if (record.previewUrl !== undefined && typeof record.previewUrl !== "string") {
+      return null;
+    }
+    return {
+      kind: "frame",
+      seconds: record.seconds,
+      alt: record.alt,
+      ...(typeof record.previewUrl === "string" && record.previewUrl !== ""
+        ? { previewUrl: record.previewUrl }
+        : {}),
+    };
   }
   if (record.kind === "crop") {
     if (
