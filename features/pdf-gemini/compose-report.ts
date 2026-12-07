@@ -1,6 +1,7 @@
 import {
   PDFDocument,
   PDFName,
+  PDFString,
   StandardFonts,
   rgb,
   type PDFFont,
@@ -9,6 +10,7 @@ import {
 import {
   CHECK_COLORS,
   fieldCoverBox,
+  httpUrl,
   imageCells,
   type ImageCell,
   type ImageLayout,
@@ -21,6 +23,7 @@ export type EditorRun = {
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  href?: string;
 };
 
 export type EditorParagraph = {
@@ -61,7 +64,9 @@ export type ReportField =
       on: boolean;
     };
 
-type Mark = { bold: boolean; italic: boolean; underline: boolean };
+type Mark = { bold: boolean; italic: boolean; underline: boolean; href: string | null };
+
+const LINK = rgb(0x1d / 255, 0x4e / 255, 0xd8 / 255);
 
 type Faces = {
   regular: PDFFont;
@@ -131,7 +136,7 @@ export function fitImage(
 export function readEditorText(html: string, line: "single" | "multi"): EditorParagraph[] {
   const paragraphs: EditorParagraph[] = [];
   const frames: { tag: string; mark: Mark }[] = [
-    { tag: "root", mark: { bold: false, italic: false, underline: false } },
+    { tag: "root", mark: { bold: false, italic: false, underline: false, href: null } },
   ];
   const lists: { kind: "ul" | "ol"; index: number }[] = [];
   let buf: EditorRun[] = [];
@@ -168,15 +173,10 @@ export function readEditorText(html: string, line: "single" | "multi"): EditorPa
       atLineStart = false;
       const mark = current();
       const last = buf[buf.length - 1];
-      if (
-        last &&
-        last.bold === mark.bold &&
-        last.italic === mark.italic &&
-        last.underline === mark.underline
-      ) {
+      if (last && sameMark(last, mark)) {
         last.text += part;
       } else {
-        buf.push({ text: part, bold: mark.bold, italic: mark.italic, underline: mark.underline });
+        buf.push(runFrom(part, mark));
       }
     });
   }
@@ -251,6 +251,10 @@ export function readEditorText(html: string, line: "single" | "multi"): EditorPa
     }
     if (name === "u") {
       frames.push({ tag: "u", mark: { ...current(), underline: true } });
+      return;
+    }
+    if (name === "a") {
+      frames.push({ tag: "a", mark: { ...current(), href: linkHref(attrs) } });
       return;
     }
     if (name === "span" || name === "font") {
@@ -554,16 +558,22 @@ async function drawTextField(
           continue;
         }
         const font = pick(faces, run);
-        page.drawText(safe, { x: cursor, y: baseline, size, font, color });
+        const ink = run.href ? LINK : color;
+        page.drawText(safe, { x: cursor, y: baseline, size, font, color: ink });
         const width = font.widthOfTextAtSize(safe, size);
-        if (run.underline) {
+        if (run.underline || run.href) {
           const y = baseline - size * 0.12;
           page.drawLine({
             start: { x: cursor, y },
             end: { x: cursor + width, y },
             thickness: Math.max(0.4, size * 0.06),
-            color,
+            color: ink,
           });
+        }
+        if (run.href) {
+          const boxHeight = font.heightAtSize(size);
+          const descent = boxHeight - font.heightAtSize(size, { descender: false });
+          attachLink(page, run.href, cursor, baseline - descent, width, boxHeight);
         }
         cursor += width;
       }
@@ -606,20 +616,10 @@ function wrapRuns(
         used = 0;
       }
       const last = line[line.length - 1];
-      if (
-        last &&
-        last.bold === inline.bold &&
-        last.italic === inline.italic &&
-        last.underline === inline.underline
-      ) {
+      if (last && sameMark(last, inline)) {
         last.text += char;
       } else {
-        line.push({
-          text: char,
-          bold: inline.bold,
-          italic: inline.italic,
-          underline: inline.underline,
-        });
+        line.push(runFrom(char, inline));
       }
       used += width;
     }
@@ -730,6 +730,66 @@ function sanitize(text: string, allowed: Set<number>): string {
     }
   }
   return out;
+}
+
+function sameMark(
+  left: EditorRun,
+  right: { bold: boolean; italic: boolean; underline: boolean; href?: string | null },
+): boolean {
+  return (
+    left.bold === right.bold &&
+    left.italic === right.italic &&
+    left.underline === right.underline &&
+    (left.href ?? null) === (right.href ?? null)
+  );
+}
+
+function runFrom(
+  text: string,
+  mark: { bold: boolean; italic: boolean; underline: boolean; href?: string | null },
+): EditorRun {
+  const run: EditorRun = {
+    text,
+    bold: mark.bold,
+    italic: mark.italic,
+    underline: mark.underline,
+  };
+  if (mark.href) {
+    run.href = mark.href;
+  }
+  return run;
+}
+
+function linkHref(attrs: string): string | null {
+  const quoted = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+  const raw = quoted?.[1] ?? quoted?.[2];
+  if (!raw) {
+    return null;
+  }
+  return httpUrl(decode(raw));
+}
+
+function attachLink(
+  page: PDFPage,
+  href: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  const context = page.doc.context;
+  const annot = context.obj({
+    Type: "Annot",
+    Subtype: "Link",
+    Rect: [x, y, x + width, y + height],
+    Border: [0, 0, 0],
+    A: {
+      Type: "Action",
+      S: "URI",
+      URI: PDFString.of(href),
+    },
+  });
+  page.node.addAnnot(context.register(annot));
 }
 
 function styled(attrs: string, prev: Mark): Mark {

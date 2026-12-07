@@ -93,6 +93,23 @@ describe("readEditorText", () => {
     assert.equal(readEditorText("Hello&nbsp;there", "single")[0].inlines[0].text, "Hello\u00A0there");
   });
 
+  it("keeps an http link and drops any other scheme", () => {
+    assert.deepEqual(readEditorText('<a href="https://example.com/beam">Beam</a>', "multi")[0].inlines, [
+      {
+        text: "Beam",
+        bold: false,
+        italic: false,
+        underline: false,
+        href: "https://example.com/beam",
+      },
+    ]);
+    assert.equal(
+      readEditorText('<a href="example.com">X</a>', "multi")[0].inlines[0].href,
+      "https://example.com/",
+    );
+    assert.equal(readEditorText('<a href="javascript:alert(1)">X</a>', "multi")[0].inlines[0].href, undefined);
+  });
+
   it("numbers lists and hangs the next line", () => {
     const bullets = readEditorText("<ul><li>A<br>B</li></ul>", "multi");
     assert.equal(bullets[0].marker, "\u00B7 ");
@@ -202,6 +219,18 @@ describe("composeReport", () => {
     assert.equal(template.byteLength, before.byteLength);
     assert.ok(doc.getPageCount() >= 1);
     assert.match(decoded(bytes), /Site note/);
+  });
+
+  it("stamps a URI annotation on linked textarea text", async () => {
+    const bytes = await composeReport(
+      [{ bytes: await blank(400, 200) }],
+      [textField('<a href="https://example.com/beam">Beam</a>', 0, "multi")],
+    );
+    const text = decoded(bytes);
+
+    assert.match(text, /Beam/);
+    assert.match(text, /example\.com\/beam/);
+    assert.match(text, /\/Subtype\s*\/Link/);
   });
 
   it("rejects an empty sheet list and skips a bad picture", async () => {

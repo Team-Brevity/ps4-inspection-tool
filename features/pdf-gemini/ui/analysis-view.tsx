@@ -8,17 +8,8 @@ import type { VideoUploadRef } from "../video-upload";
 import { AnalysisFindings, useAnalysisFrames } from "./analysis-findings";
 import { DrawingLayout } from "./drawing-layout";
 
-const STAGES = [
-  "Analysing video",
-  "Breaking it down",
-  "Looking at component drawings",
-  "Taking screenshots",
-  "Finalising",
-] as const;
-
 const POLL_MS = 5_000;
 const POLL_LIMIT_MS = 10 * 60 * 1000;
-const STAGE_MS = 8_000;
 
 type Phase =
   | { kind: "uploading" }
@@ -55,7 +46,6 @@ export function AnalysisView({
         ? { kind: "done", text: cachedText }
         : { kind: "uploading" },
   );
-  const [stageIndex, setStageIndex] = useState(0);
   const frames = useAnalysisFrames(video);
 
   useEffect(() => {
@@ -123,12 +113,6 @@ export function AnalysisView({
       return;
     }
     const abort = new AbortController();
-    let stage = 0;
-    setStageIndex(0);
-    const timer = setInterval(() => {
-      stage = Math.min(stage + 1, STAGES.length - 1);
-      setStageIndex(stage);
-    }, STAGE_MS);
     void (async () => {
       try {
         const text = await postAnalysis(
@@ -147,14 +131,9 @@ export function AnalysisView({
           kind: "error",
           message: caught instanceof Error ? caught.message : "Could not analyse this video.",
         });
-      } finally {
-        clearInterval(timer);
       }
     })();
-    return () => {
-      abort.abort();
-      clearInterval(timer);
-    };
+    return () => abort.abort();
   }, [captured, mockAnalysis, phase.kind, upload]);
 
   function applyAnalysis(text: string) {
@@ -179,7 +158,7 @@ export function AnalysisView({
     );
   }
 
-  const showStages = phase.kind === "active";
+  const waiting = phase.kind === "uploading" || phase.kind === "active";
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-6">
@@ -195,29 +174,13 @@ export function AnalysisView({
           Back
         </button>
       </div>
-      {phase.kind === "uploading" ? (
-        <p role="status" className="text-sm text-stone-600">
-          Uploading video…
-        </p>
-      ) : null}
-      {showStages ? (
-        <ol className="flex flex-col gap-2" aria-live="polite">
-          {STAGES.map((stage, index) => (
-            <li
-              key={stage}
-              aria-current={index === stageIndex ? "step" : undefined}
-              className={`text-sm ${
-                index === stageIndex
-                  ? "font-medium text-stone-900"
-                  : index < stageIndex
-                    ? "text-stone-600"
-                    : "text-stone-400"
-              }`}
-            >
-              {stage}
-            </li>
-          ))}
-        </ol>
+      {waiting ? (
+        <>
+          <p role="status" className="sr-only">
+            {phase.kind === "uploading" ? "Uploading video…" : "Analysing video…"}
+          </p>
+          <AnalysisSkeleton />
+        </>
       ) : null}
       {phase.kind === "error" ? (
         <p role="alert" className="text-sm text-red-700">
@@ -244,6 +207,26 @@ export function AnalysisView({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function AnalysisSkeleton() {
+  return (
+    <div
+      aria-hidden="true"
+      className="grid h-[70vh] min-h-0 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[3fr_1fr] md:grid-rows-1"
+    >
+      <div className="h-full min-h-0 animate-pulse rounded-md border border-stone-200 bg-stone-200" />
+      <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden rounded-md border border-stone-200 bg-white p-3">
+        <div className="h-4 w-2/3 animate-pulse rounded bg-stone-200" />
+        <div className="h-24 animate-pulse rounded-md bg-stone-200" />
+        <div className="h-4 w-1/2 animate-pulse rounded bg-stone-200" />
+        <div className="h-3 w-full animate-pulse rounded bg-stone-100" />
+        <div className="h-3 w-5/6 animate-pulse rounded bg-stone-100" />
+        <div className="h-16 animate-pulse rounded-md bg-stone-200" />
+        <div className="h-3 w-4/5 animate-pulse rounded bg-stone-100" />
+      </div>
+    </div>
   );
 }
 

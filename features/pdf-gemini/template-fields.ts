@@ -46,13 +46,14 @@ export type ImageDrag =
   | { kind: "frame"; seconds: number; alt: string; previewUrl?: string }
   | { kind: "crop"; sourceIndex: number; page: number; box: Box; alt: string };
 
-const INSET = 0.06;
+const INSET_X = 0.06;
+const INSET_Y = 0.02;
 const GAP = 0.04;
 const TEXT_SIZE_MIN = 8;
 const TEXT_SIZE_MAX = 96;
 
 export const IMAGE_DRAG_TYPE = "application/x-inspection-image";
-export const FIELD_BORDER_PAD_PT = 3;
+export const FIELD_BORDER_PAD_PT = 6;
 export const CHECK_COLORS = { green: "#15803d", red: "#b91c1c" } as const;
 export const FULL_CROP_SCALE = 8;
 export const FULL_CROP_LONG_EDGE = 8192;
@@ -135,9 +136,10 @@ export function imageCells(
     return [];
   }
   const shorter = Math.min(field.width, field.height);
-  const insetX = (INSET * shorter) / field.width;
-  const insetY = (INSET * shorter) / field.height;
-  const gapX = (GAP * shorter) / field.width;
+  const horizontal = count > 3 ? 0.5 : 1;
+  const insetX = (INSET_X * horizontal * shorter) / field.width;
+  const insetY = (INSET_Y * shorter) / field.height;
+  const gapX = (GAP * horizontal * shorter) / field.width;
   const gapY = (GAP * shorter) / field.height;
   const innerWidth = 1 - insetX * 2;
   const innerHeight = 1 - insetY * 2;
@@ -242,6 +244,23 @@ export function fullCropScale(crop: { width: number; height: number }): number {
   return FULL_CROP_LONG_EDGE / longEdge;
 }
 
+export function httpUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const url = new URL(withScheme);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function clampFontSize(size: number): number {
   if (!Number.isFinite(size)) {
     return TEXT_SIZE_MIN;
@@ -249,10 +268,10 @@ export function clampFontSize(size: number): number {
   return Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, size));
 }
 
-export function defaultTextStyle(fieldHeightPx: number): TextStyle {
+export function defaultTextStyle(_fieldHeightPx: number): TextStyle {
   return {
     fontFamily: "Arial",
-    fontSize: clampFontSize(fieldHeightPx * 0.6),
+    fontSize: 28,
     color: "#1c1917",
     align: "left",
   };

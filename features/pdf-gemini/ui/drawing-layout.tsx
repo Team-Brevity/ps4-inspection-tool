@@ -392,8 +392,16 @@ export function DrawingLayout({
     if (next instanceof Node && (barRef.current?.contains(next) || focusRef.current === next)) {
       return;
     }
-    setFocused(null);
-    focusRef.current = null;
+    const field = focusRef.current;
+    const bar = barRef.current;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active instanceof Node && (bar?.contains(active) || field === active)) {
+        return;
+      }
+      setFocused(null);
+      focusRef.current = null;
+    });
   }
 
   function forget(url: string) {
@@ -706,7 +714,7 @@ export function DrawingLayout({
         minScale={SNIP_MIN_SCALE}
         maxScale={SNIP_MAX_SCALE}
         initialScale={1}
-        limitToBounds={false}
+        limitToBounds={true}
         centerOnInit={false}
         centerZoomedOut={false}
         autoAlignment={{ disabled: true }}

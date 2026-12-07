@@ -8,6 +8,7 @@ import {
   checkSibling,
   decodeImageDrag,
   defaultTextStyle,
+  httpUrl,
   encodeImageDrag,
   figureIndexes,
   CHECK_COLORS,
@@ -44,14 +45,14 @@ describe("bindingFor", () => {
 });
 
 describe("fieldCoverBox", () => {
-  it("pads each side by 3pt", () => {
-    assert.equal(FIELD_BORDER_PAD_PT, 3);
+  it("pads each side by 6pt", () => {
+    assert.equal(FIELD_BORDER_PAD_PT, 6);
     assert.deepEqual(CHECK_COLORS, { green: "#15803d", red: "#b91c1c" });
     assert.deepEqual(fieldCoverBox({ left: 10, top: 20, width: 30, height: 40 }, { width: 300, height: 600 }), {
-      left: 9,
-      top: 19.5,
-      width: 32,
-      height: 41,
+      left: 8,
+      top: 19,
+      width: 34,
+      height: 42,
     });
   });
 });
@@ -86,9 +87,9 @@ describe("imageCells", () => {
 
     assert.ok(cell);
     assert.ok(Math.abs(cell.x - 0.015) < 1e-9);
-    assert.ok(Math.abs(cell.y - 0.06) < 1e-9);
+    assert.ok(Math.abs(cell.y - 0.02) < 1e-9);
     assert.ok(Math.abs(cell.width - 0.97) < 1e-9);
-    assert.ok(Math.abs(cell.height - 0.88) < 1e-9);
+    assert.ok(Math.abs(cell.height - 0.96) < 1e-9);
   });
 
   it("places two cells in one row with a gap", () => {
@@ -98,6 +99,17 @@ describe("imageCells", () => {
     assert.ok(Math.abs(cells[0].width - 0.48) < 1e-9);
     assert.ok(Math.abs(cells[1].x - 0.505) < 1e-9);
     assert.equal(cells[0].y, cells[1].y);
+  });
+
+  it("widens cells once more than three images share the field", () => {
+    const field = { width: 400, height: 100 };
+    const [cell] = imageCells(4, field);
+
+    assert.ok(cell);
+    assert.ok(Math.abs(cell.x - 0.0075) < 1e-9);
+    assert.ok(Math.abs(cell.width - 0.49) < 1e-9);
+    assert.ok(Math.abs(cell.y - 0.02) < 1e-9);
+    assert.ok(Math.abs(cell.height - 0.46) < 1e-9);
   });
 
   it("uses the grids for three through six", () => {
@@ -256,15 +268,24 @@ describe("fullCropScale", () => {
   });
 });
 
+describe("httpUrl", () => {
+  it("allows http and https and rejects other schemes", () => {
+    assert.equal(httpUrl("https://example.com/beam"), "https://example.com/beam");
+    assert.equal(httpUrl(" example.com "), "https://example.com/");
+    assert.equal(httpUrl("javascript:alert(1)"), null);
+    assert.equal(httpUrl(""), null);
+  });
+});
+
 describe("defaultTextStyle", () => {
-  it("starts at 60 percent of the field height inside 8 to 96", () => {
+  it("uses 28 for every one-line field", () => {
     assert.deepEqual(defaultTextStyle(50), {
       fontFamily: "Arial",
-      fontSize: 30,
+      fontSize: 28,
       color: "#1c1917",
       align: "left",
     });
-    assert.equal(defaultTextStyle(4).fontSize, 8);
-    assert.equal(defaultTextStyle(400).fontSize, 96);
+    assert.equal(defaultTextStyle(4).fontSize, 28);
+    assert.equal(defaultTextStyle(400).fontSize, 28);
   });
 });
