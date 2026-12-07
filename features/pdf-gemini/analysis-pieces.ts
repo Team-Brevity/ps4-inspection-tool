@@ -15,7 +15,9 @@ export function analysisPieces(input: {
   floorplans: readonly AnalysisImage[];
   drawings: readonly AnalysisImage[];
   details: readonly AnalysisImage[];
+  component?: string | null;
 }): AnalysisPiece[] {
+  const component = input.component?.trim();
   return [
     { kind: "text", text: "Site walkthrough video:" },
     { kind: "video", uri: input.video.uri, mimeType: input.video.mimeType },
@@ -23,7 +25,14 @@ export function analysisPieces(input: {
     ...labeled(input.drawings, (label) => `Cropped view — ${label}:`),
     ...labeled(input.details, (label) => `Cropped view — ${label}:`),
     { kind: "text", text: USER_PROMPT },
+    ...(component
+      ? [{ kind: "text" as const, text: componentOnlyLine(component) }]
+      : []),
   ];
+}
+
+export function componentOnlyLine(componentId: string): string {
+  return `Analyse only ${componentId}. Return a JSON object whose only key is ${JSON.stringify(componentId)}.`;
 }
 
 export function drawingAnalysisLabel(name: string | undefined): string {

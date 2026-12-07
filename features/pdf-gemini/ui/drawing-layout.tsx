@@ -22,27 +22,43 @@ import {
   IMAGE_DRAG_TYPE,
   TEXT_FONTS,
   bindingFor,
+  checkSibling,
   clampFontSize,
   decodeImageDrag,
   defaultTextStyle,
+  figureIndexes,
+  formatFieldDate,
   imageCells,
   pdfRectToPercents,
   placeImage,
   removeImage,
+  type ImageCell,
   type ImageDrag,
   type PagePercent,
   type TextAlign,
   type TextStyle,
 } from "../template-fields";
+import { FieldEditor } from "./field-editor";
 
-const TEMPLATE_URL = `/templates/${encodeURIComponent("Brevity 24111514-03A_test PS4.pdf")}`;
+const TEMPLATE_URL = `/templates/${encodeURIComponent("Construction Monitoring Record - form - V2.0.pdf")}`;
+const EXTRA_URL = `/templates/${encodeURIComponent("Construction Monitoring Record - form_2 - V2.0.pdf")}`;
 const BORDER_PAD_PT = 3;
+const CHECK_FILL = { green: "#15803d", red: "#b91c1c" } as const;
 
 type ViewTool = "arrow" | "zoom" | "pinch";
 
+type Sheet = {
+  id: string;
+  bytes: Uint8Array;
+  pageCount: number;
+};
+
 type Widget = {
+  key: string;
   name: string;
+  sheetId: string;
   pageIndex: number;
+  flatIndex: number;
   box: PagePercent;
 };
 
@@ -64,8 +80,8 @@ type TextEntry = {
 };
 
 type FocusedField = {
-  name: string;
-  pageIndex: number;
+  key: string;
+  line: "single" | "multi";
 };
 
 const controlClass =
@@ -88,24 +104,29 @@ export function DrawingLayout({
   const frameRef = useRef<HTMLDivElement>(null);
   const transformRef = useRef<ReactZoomPanPinchContentRef>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const focusRef = useRef<HTMLInputElement | null>(null);
+  const focusRef = useRef<HTMLElement | null>(null);
   const canvasRefs = useRef<Array<HTMLCanvasElement | null>>([]);
   const urls = useRef(new Set<string>());
   const mounted = useRef(true);
-  const [pageCount, setPageCount] = useState(0);
-  const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const addingRef = useRef(false);
+  const styleSnapshot = useRef<Record<string, TextStyle>>({});
+  const [sheets, setSheets] = useState<Sheet[]>([]);
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [pageSizes, setPageSizes] = useState<PageSize[]>([]);
   const [ready, setReady] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
-  const [textByName, setTextByName] = useState<Record<string, TextEntry>>({});
-  const [imagesByName, setImagesByName] = useState<Record<string, Placed[]>>({});
+  const [addError, setAddError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [textByKey, setTextByKey] = useState<Record<string, TextEntry>>({});
+  const [imagesByKey, setImagesByKey] = useState<Record<string, Placed[]>>({});
+  const [checksByKey, setChecksByKey] = useState<Record<string, boolean>>({});
   const [focused, setFocused] = useState<FocusedField | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
   const [tool, setTool] = useState<ViewTool>("arrow");
   const [layoutTick, setLayoutTick] = useState(0);
   const [barPos, setBarPos] = useState({ top: 8, left: 8 });
+  const [markSlot, setMarkSlot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     const held = urls.current;
@@ -151,17 +172,13 @@ export function DrawingLayout({
           throw new Error("Could not open this PDF.");
         }
         const data = new Uint8Array(await response.arrayBuffer());
-        if (abort.signal.aborted) {
-          return;
-        }
         const doc = await loadPdfDocument(data);
         const count = doc.numPages;
         await doc.cleanup();
         if (abort.signal.aborted) {
           return;
         }
-        setBytes(data);
-        setPageCount(count);
+        setSheets([{ id: "main", bytes: data, pageCount: count }]);
       } catch (caught: unknown) {
         if (abort.signal.aborted || isCancel(caught)) {
           return;
@@ -173,20 +190,17 @@ export function DrawingLayout({
   }, []);
 
   useEffect(() => {
-    if (!bytes || pageCount < 1) {
+    if (sheets.length < 1) {
       return;
     }
-    const data = bytes;
+    const list = sheets;
     let cancelled = false;
     let task: { cancel: () => void } | null = null;
-    let doc: Awaited<ReturnType<typeof loadPdfDocument>> | null = null;
+    const docs: Array<Awaited<ReturnType<typeof loadPdfDocument>>> = [];
 
-    async function closeDoc() {
-      const current = doc;
-      doc = null;
-      if (current) {
-        await current.cleanup();
-      }
+    async function closeDocs() {
+      const open = docs.splice(0);
+      await Promise.all(open.map((doc) => doc.cleanup()));
     }
 
     void (async () => {
@@ -200,71 +214,112 @@ export function DrawingLayout({
         if (cancelled) {
           return;
         }
-        doc = await loadPdfDocument(data);
         const pdfjs = await import("pdfjs-dist");
         const found: Widget[] = [];
         const sizes: PageSize[] = [];
-        for (let index = 0; index < pageCount; index += 1) {
-          const canvas = canvasRefs.current[index];
-          const host = frameRef.current;
-          if (!canvas || !host || cancelled) {
-            await closeDoc();
-            return;
-          }
-          const pdfPage = await doc.getPage(index + 1);
-          const base = pdfPage.getViewport({ scale: 1 });
-          const cssWidth = Math.max(1, host.clientWidth);
-          const cssHeight = cssWidth * (base.height / base.width);
-          const pixelRatio = window.devicePixelRatio || 1;
-          const viewport = pdfPage.getViewport({
-            scale: (cssWidth / base.width) * pixelRatio,
-          });
-          canvas.width = Math.max(1, Math.round(viewport.width));
-          canvas.height = Math.max(1, Math.round(viewport.height));
-          canvas.style.width = `${cssWidth}px`;
-          canvas.style.height = `${cssHeight}px`;
-          const renderTask = pdfPage.render({
-            canvas,
-            viewport,
-            annotationMode: pdfjs.AnnotationMode.DISABLE,
-          });
-          task = renderTask;
-          await renderTask.promise;
-          if (cancelled) {
-            await closeDoc();
-            return;
-          }
-          const annotations: unknown[] = await pdfPage.getAnnotations();
-          for (const annotation of annotations) {
-            const widget = readWidget(annotation, base);
-            if (widget) {
-              found.push({ ...widget, pageIndex: index });
+        let flat = 0;
+        for (const sheet of list) {
+          const doc = await loadPdfDocument(sheet.bytes);
+          docs.push(doc);
+          for (let pageIndex = 0; pageIndex < sheet.pageCount; pageIndex += 1) {
+            const canvas = canvasRefs.current[flat];
+            const host = frameRef.current;
+            if (!canvas || !host || cancelled) {
+              await closeDocs();
+              return;
             }
+            const pdfPage = await doc.getPage(pageIndex + 1);
+            const base = pdfPage.getViewport({ scale: 1 });
+            const cssWidth = Math.max(1, host.clientWidth);
+            const cssHeight = cssWidth * (base.height / base.width);
+            const pixelRatio = window.devicePixelRatio || 1;
+            const viewport = pdfPage.getViewport({
+              scale: (cssWidth / base.width) * pixelRatio,
+            });
+            canvas.width = Math.max(1, Math.round(viewport.width));
+            canvas.height = Math.max(1, Math.round(viewport.height));
+            canvas.style.width = `${cssWidth}px`;
+            canvas.style.height = `${cssHeight}px`;
+            const renderTask = pdfPage.render({
+              canvas,
+              viewport,
+              annotationMode: pdfjs.AnnotationMode.DISABLE,
+            });
+            task = renderTask;
+            await renderTask.promise;
+            if (cancelled) {
+              await closeDocs();
+              return;
+            }
+            const annotations: unknown[] = await pdfPage.getAnnotations();
+            for (const annotation of annotations) {
+              const widget = readWidget(annotation, base);
+              if (widget) {
+                found.push({
+                  ...widget,
+                  key: `${sheet.id}:${pageIndex}:${widget.name}`,
+                  sheetId: sheet.id,
+                  pageIndex,
+                  flatIndex: flat,
+                });
+              }
+            }
+            sizes.push({ width: base.width, height: base.height, cssHeight });
+            flat += 1;
           }
-          sizes.push({ width: base.width, height: base.height, cssHeight });
         }
         if (!cancelled) {
           setWidgets(found);
           setPageSizes(sizes);
           setReady(true);
         }
-        await closeDoc();
+        await closeDocs();
       } catch (caught: unknown) {
         if (cancelled || isCancel(caught)) {
           return;
         }
-        setPageError(caught instanceof Error ? caught.message : "Could not open this PDF.");
+        const message = caught instanceof Error ? caught.message : "Could not open this PDF.";
+        if (list.length === 1) {
+          setPageError(message);
+          return;
+        }
+        setAddError(message);
       }
     })();
 
     return () => {
       cancelled = true;
       task?.cancel();
-      void closeDoc();
+      void closeDocs();
     };
-  }, [bytes, pageCount]);
+  }, [sheets]);
 
-  const focusedEntry = focused ? textByName[focused.name] : null;
+  useEffect(() => {
+    if (widgets.length < 1 || pageSizes.length < 1) {
+      return;
+    }
+    setTextByKey((current) => {
+      let next = current;
+      for (const widget of widgets) {
+        if (bindingFor(widget.name)?.kind !== "date" || next[widget.key]) {
+          continue;
+        }
+        const page = pageSizes[widget.flatIndex];
+        const height = page ? (widget.box.height / 100) * page.cssHeight : 16;
+        const style = defaultTextStyle(height);
+        if (next === current) {
+          next = { ...current };
+        }
+        next[widget.key] = {
+          value: formatFieldDate(new Date()),
+          style,
+        };
+      }
+      return next;
+    });
+  }, [widgets, pageSizes]);
+
+  const focusedEntry = focused ? textByKey[focused.key] : null;
 
   useLayoutEffect(() => {
     const field = focusRef.current;
@@ -277,24 +332,53 @@ export function DrawingLayout({
     setBarPos((current) =>
       current.top === next.top && current.left === next.left ? current : next,
     );
-  }, [focused, focusedEntry, layoutTick, ready]);
+  }, [focused, focusedEntry, layoutTick, ready, markSlot]);
 
   function fieldHeight(widget: Widget): number {
-    const page = pageSizes[widget.pageIndex];
+    const page = pageSizes[widget.flatIndex];
     if (!page) {
       return 16;
     }
     return (widget.box.height / 100) * page.cssHeight;
   }
 
-  function entryFor(widget: Widget): TextEntry {
-    return textByName[widget.name] ?? { value: "", style: defaultTextStyle(fieldHeight(widget)) };
+  function initialStyle(widget: Widget): TextStyle {
+    const style = defaultTextStyle(fieldHeight(widget));
+    const binding = bindingFor(widget.name);
+    if (binding?.kind === "text" && binding.line === "multi") {
+      return { ...style, fontSize: 14 };
+    }
+    return style;
   }
 
-  function commitText(name: string, heightPx: number, edit: (entry: TextEntry) => TextEntry) {
-    setTextByName((current) => {
-      const entry = current[name] ?? { value: "", style: defaultTextStyle(heightPx) };
-      return { ...current, [name]: edit(entry) };
+  function entryFor(widget: Widget): TextEntry {
+    const stored = textByKey[widget.key];
+    if (stored) {
+      return stored;
+    }
+    const value = bindingFor(widget.name)?.kind === "date" ? formatFieldDate(new Date()) : "";
+    return { value, style: initialStyle(widget) };
+  }
+
+  function commitText(key: string, fallback: TextStyle, edit: (entry: TextEntry) => TextEntry) {
+    setTextByKey((current) => {
+      const entry = current[key] ?? { value: "", style: fallback };
+      styleSnapshot.current[key] = entry.style;
+      return { ...current, [key]: edit(entry) };
+    });
+  }
+
+  function rejectStyle(key: string) {
+    const previous = styleSnapshot.current[key];
+    if (!previous) {
+      return;
+    }
+    setTextByKey((current) => {
+      const entry = current[key];
+      if (!entry || sameStyle(entry.style, previous)) {
+        return current;
+      }
+      return { ...current, [key]: { ...entry, style: previous } };
     });
   }
 
@@ -312,18 +396,49 @@ export function DrawingLayout({
     urls.current.delete(url);
   }
 
-  function removePlaced(name: string, id: string) {
-    const gone = (imagesByName[name] ?? []).find((item) => item.id === id);
+  function removePlaced(key: string, id: string) {
+    const gone = (imagesByKey[key] ?? []).find((item) => item.id === id);
     if (gone?.url) {
       forget(gone.url);
     }
-    setImagesByName((current) => ({
+    setImagesByKey((current) => ({
       ...current,
-      [name]: removeImage(current[name] ?? [], id),
+      [key]: removeImage(current[key] ?? [], id),
     }));
   }
 
-  async function acceptDrop(name: string, max: number, event: DragEvent<HTMLDivElement>) {
+  function toggleCheck(widget: Widget) {
+    const siblingName = checkSibling(widget.name);
+    const sibling = widgets.find(
+      (item) =>
+        item.sheetId === widget.sheetId &&
+        item.pageIndex === widget.pageIndex &&
+        item.name === siblingName,
+    );
+    setChecksByKey((current) => {
+      const on = !current[widget.key];
+      const next = { ...current, [widget.key]: on };
+      if (on && sibling) {
+        next[sibling.key] = false;
+      }
+      return next;
+    });
+  }
+
+  function figureNumbers(widget: Widget): number[] {
+    const imgWidgets = widgets.filter((item) => {
+      if (item.sheetId !== widget.sheetId || item.pageIndex !== widget.pageIndex) {
+        return false;
+      }
+      const binding = bindingFor(item.name);
+      return binding?.kind === "images" && binding.layout === "grid";
+    });
+    const table = figureIndexes(imgWidgets.map((item) => (imagesByKey[item.key] ?? []).length));
+    const position = imgWidgets.findIndex((item) => item.key === widget.key);
+    return table[position] ?? [];
+  }
+
+  async function acceptDrop(key: string, max: number, event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragOver(null);
     setDropError(null);
@@ -334,13 +449,13 @@ export function DrawingLayout({
     const id = crypto.randomUUID();
     let accepted = false;
     flushSync(() => {
-      setImagesByName((current) => {
-        const placed = placeImage(current[name] ?? [], { id, alt: drag.alt, url: null }, max);
+      setImagesByKey((current) => {
+        const placed = placeImage(current[key] ?? [], { id, alt: drag.alt, url: null }, max);
         if (!placed) {
           return current;
         }
         accepted = true;
-        return { ...current, [name]: placed };
+        return { ...current, [key]: placed };
       });
     });
     if (!accepted) {
@@ -348,7 +463,7 @@ export function DrawingLayout({
     }
     try {
       if (drag.kind === "frame" && drag.previewUrl) {
-        await showPreview(name, id, drag.previewUrl);
+        await showPreview(key, id, drag.previewUrl);
       }
       const blob = await captureDrag(drag);
       if (!mounted.current) {
@@ -356,8 +471,8 @@ export function DrawingLayout({
       }
       const url = URL.createObjectURL(blob);
       urls.current.add(url);
-      setImagesByName((current) => {
-        const items = current[name] ?? [];
+      setImagesByKey((current) => {
+        const items = current[key] ?? [];
         const previous = items.find((item) => item.id === id);
         if (!previous) {
           queueMicrotask(() => forget(url));
@@ -369,22 +484,22 @@ export function DrawingLayout({
         }
         return {
           ...current,
-          [name]: items.map((item) => (item.id === id ? { ...item, url } : item)),
+          [key]: items.map((item) => (item.id === id ? { ...item, url } : item)),
         };
       });
     } catch (caught: unknown) {
       if (!mounted.current) {
         return;
       }
-      setImagesByName((current) => ({
+      setImagesByKey((current) => ({
         ...current,
-        [name]: removeImage(current[name] ?? [], id),
+        [key]: removeImage(current[key] ?? [], id),
       }));
       setDropError(caught instanceof Error ? caught.message : "Could not capture this image.");
     }
   }
 
-  async function showPreview(name: string, id: string, previewUrl: string) {
+  async function showPreview(key: string, id: string, previewUrl: string) {
     const response = await fetch(previewUrl);
     if (!response.ok || !mounted.current) {
       return;
@@ -392,15 +507,15 @@ export function DrawingLayout({
     const preview = await response.blob();
     const shown = URL.createObjectURL(preview);
     urls.current.add(shown);
-    setImagesByName((current) => {
-      const items = current[name] ?? [];
+    setImagesByKey((current) => {
+      const items = current[key] ?? [];
       if (!items.some((item) => item.id === id)) {
         queueMicrotask(() => forget(shown));
         return current;
       }
       return {
         ...current,
-        [name]: items.map((item) => (item.id === id ? { ...item, url: shown } : item)),
+        [key]: items.map((item) => (item.id === id ? { ...item, url: shown } : item)),
       };
     });
   }
@@ -417,6 +532,42 @@ export function DrawingLayout({
       throw new Error("Could not capture this image.");
     }
     return renderFullCrop(source.data, drag.page, drag.box);
+  }
+
+  async function addPage() {
+    if (addingRef.current) {
+      return;
+    }
+    addingRef.current = true;
+    setAdding(true);
+    setAddError(null);
+    try {
+      const response = await fetch(EXTRA_URL);
+      if (!response.ok) {
+        throw new Error("Could not add a page.");
+      }
+      const data = new Uint8Array(await response.arrayBuffer());
+      const doc = await loadPdfDocument(data);
+      const count = doc.numPages;
+      await doc.cleanup();
+      if (!mounted.current) {
+        return;
+      }
+      setSheets((current) => [
+        ...current,
+        { id: crypto.randomUUID(), bytes: data, pageCount: count },
+      ]);
+    } catch (caught: unknown) {
+      if (!mounted.current) {
+        return;
+      }
+      setAddError(caught instanceof Error ? caught.message : "Could not add a page.");
+    } finally {
+      addingRef.current = false;
+      if (mounted.current) {
+        setAdding(false);
+      }
+    }
   }
 
   return (
@@ -443,6 +594,14 @@ export function DrawingLayout({
             {label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => void addPage()}
+          disabled={adding || !ready}
+          className={`${toggleClass(false)} disabled:opacity-50`}
+        >
+          {adding ? "Adding…" : "Add page"}
+        </button>
       </div>
       <TransformWrapper
         ref={transformRef}
@@ -486,157 +645,165 @@ export function DrawingLayout({
               setFocused(null);
             }}
           >
-            {Array.from({ length: pageCount }, (_, index) => (
-              <div key={index} className="relative bg-white">
-                <canvas
-                  ref={(node) => {
-                    canvasRefs.current[index] = node;
-                  }}
-                  className="block"
-                />
-                {widgets
-                  .filter((widget) => widget.pageIndex === index)
-                  .map((widget) => {
-                    const binding = bindingFor(widget.name);
-                    if (!binding) {
-                      return null;
-                    }
-                    if (binding.kind === "text") {
-                      const entry = entryFor(widget);
-                      const page = pageSizes[widget.pageIndex];
-                      return (
-                        <input
-                          key={widget.name}
-                          ref={
-                            focused?.name === widget.name && focused.pageIndex === widget.pageIndex
-                              ? focusRef
-                              : undefined
-                          }
-                          type="text"
-                          aria-label={fieldLabel(widget.name)}
-                          value={entry.value}
-                          onChange={(event) => {
-                            const heightPx = fieldHeight(widget);
-                            commitText(widget.name, heightPx, (current) => ({
-                              ...current,
-                              value: event.target.value,
-                            }));
-                          }}
-                          onFocus={(event) => {
-                            focusRef.current = event.currentTarget;
-                            const heightPx = fieldHeight(widget);
-                            setTextByName((current) =>
-                              current[widget.name]
-                                ? current
-                                : {
-                                    ...current,
-                                    [widget.name]: {
-                                      value: "",
-                                      style: defaultTextStyle(heightPx),
-                                    },
-                                  },
-                            );
-                            setFocused({ name: widget.name, pageIndex: widget.pageIndex });
-                          }}
-                          onBlur={keepFocus}
-                          style={{ ...fieldStyle(widget.box, page), ...textCss(entry.style) }}
-                          className="field-overlay absolute box-border min-h-0 appearance-none overflow-hidden border-0 bg-white px-1 whitespace-nowrap outline-none"
-                          spellCheck
-                        />
-                      );
-                    }
-                    const items = imagesByName[widget.name] ?? [];
-                    const page = pageSizes[widget.pageIndex];
-                    const cells = page
-                      ? imageCells(items.length, {
-                          width: (widget.box.width / 100) * page.width,
-                          height: (widget.box.height / 100) * page.height,
-                        })
-                      : [];
-                    const hot = dragOver === widget.name;
-                    return (
-                      <div
-                        key={widget.name}
-                        role="group"
-                        aria-label={fieldLabel(widget.name)}
-                        style={fieldStyle(widget.box, page)}
-                        onDragOver={(event) => {
-                          if (!hasImageDrag(event.dataTransfer)) {
-                            return;
-                          }
-                          event.preventDefault();
-                          event.dataTransfer.dropEffect = "copy";
-                          setDragOver(widget.name);
-                        }}
-                        onDragLeave={(event) => {
-                          if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                            return;
-                          }
-                          setDragOver((current) => (current === widget.name ? null : current));
-                        }}
-                        onDrop={(event) => {
-                          if (!hasImageDrag(event.dataTransfer)) {
-                            return;
-                          }
-                          void acceptDrop(widget.name, binding.max, event);
-                        }}
-                        className="field-overlay absolute bg-white"
-                      >
-                        {items.length === 0 ? (
-                          <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-stone-500">
-                            Drop images
-                          </p>
-                        ) : null}
-                        {items.length >= binding.max && hot ? (
-                          <p className="pointer-events-none absolute inset-x-1 bottom-1 text-center text-xs text-stone-700">
-                            This field holds {binding.max} images.
-                          </p>
-                        ) : null}
-                        {items.map((item, itemIndex) => {
-                          const cell = cells[itemIndex];
-                          if (!cell) {
-                            return null;
-                          }
+            {sheets.flatMap((sheet) =>
+              Array.from({ length: sheet.pageCount }, (_, pageIndex) => {
+                const flatIndex = flatIndexOf(sheets, sheet.id, pageIndex);
+                return (
+                  <div key={`${sheet.id}:${pageIndex}`} className="relative bg-white">
+                    <canvas
+                      ref={(node) => {
+                        canvasRefs.current[flatIndex] = node;
+                      }}
+                      className="block"
+                    />
+                    {widgets
+                      .filter((widget) => widget.sheetId === sheet.id && widget.pageIndex === pageIndex)
+                      .map((widget) => {
+                        const binding = bindingFor(widget.name);
+                        if (!binding) {
+                          return null;
+                        }
+                        const page = pageSizes[widget.flatIndex];
+                        if (binding.kind === "check") {
+                          const on = checksByKey[widget.key] === true;
+                          return (
+                            <button
+                              key={widget.key}
+                              type="button"
+                              aria-label={fieldLabel(widget.name)}
+                              aria-pressed={on}
+                              onClick={() => toggleCheck(widget)}
+                              style={{
+                                ...boxStyle(widget.box),
+                                background: on ? CHECK_FILL[binding.color] : "transparent",
+                              }}
+                              className="field-overlay absolute border-0 p-0"
+                            />
+                          );
+                        }
+                        if (binding.kind === "text" || binding.kind === "date") {
+                          const entry = entryFor(widget);
+                          const line = binding.kind === "date" ? "single" : binding.line;
                           return (
                             <div
-                              key={item.id}
-                              className="absolute overflow-hidden"
-                              style={{
-                                left: `${cell.x * 100}%`,
-                                top: `${cell.y * 100}%`,
-                                width: `${cell.width * 100}%`,
-                                height: `${cell.height * 100}%`,
-                              }}
+                              key={widget.key}
+                              style={fieldStyle(widget.box, page)}
+                              className="field-overlay absolute overflow-hidden bg-white"
                             >
-                              {item.url ? (
-                                // Blob URLs cannot go through the image optimizer.
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={item.url}
-                                  alt={item.alt}
-                                  className="h-full w-full object-contain"
-                                />
-                              ) : (
-                                <p className="flex h-full items-center justify-center text-xs text-stone-500">
-                                  Capturing…
-                                </p>
-                              )}
-                              <button
-                                type="button"
-                                aria-label={`Remove ${item.alt}`}
-                                onClick={() => removePlaced(widget.name, item.id)}
-                                className="absolute top-0.5 right-0.5 rounded bg-white/90 px-1 text-xs text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
-                              >
-                                Remove
-                              </button>
+                              <FieldEditor
+                                value={entry.value}
+                                style={entry.style}
+                                line={line}
+                                label={fieldLabel(widget.name)}
+                                focused={focused?.key === widget.key}
+                                markSlot={markSlot}
+                                onChange={(next) => {
+                                  commitText(widget.key, entry.style, (current) => ({
+                                    ...current,
+                                    value: next,
+                                  }));
+                                }}
+                                onRejectStyle={() => rejectStyle(widget.key)}
+                                onFocus={(node) => {
+                                  focusRef.current = node;
+                                  setTextByKey((current) =>
+                                    current[widget.key]
+                                      ? current
+                                      : {
+                                          ...current,
+                                          [widget.key]: {
+                                            value:
+                                              binding.kind === "date"
+                                                ? formatFieldDate(new Date())
+                                                : "",
+                                            style: initialStyle(widget),
+                                          },
+                                        },
+                                  );
+                                  setFocused({ key: widget.key, line });
+                                }}
+                                onBlur={keepFocus}
+                              />
                             </div>
                           );
-                        })}
-                      </div>
-                    );
-                  })}
-              </div>
-            ))}
+                        }
+                        const items = imagesByKey[widget.key] ?? [];
+                        const cells = page
+                          ? imageCells(
+                              items.length,
+                              {
+                                width: (widget.box.width / 100) * page.width,
+                                height: (widget.box.height / 100) * page.height,
+                              },
+                              binding.layout,
+                            )
+                          : [];
+                        const numbers = binding.layout === "grid" ? figureNumbers(widget) : [];
+                        const hot = dragOver === widget.key;
+                        return (
+                          <div
+                            key={widget.key}
+                            role="group"
+                            aria-label={fieldLabel(widget.name)}
+                            style={fieldStyle(widget.box, page)}
+                            onDragOver={(event) => {
+                              if (!hasImageDrag(event.dataTransfer)) {
+                                return;
+                              }
+                              event.preventDefault();
+                              event.dataTransfer.dropEffect = "copy";
+                              setDragOver(widget.key);
+                            }}
+                            onDragLeave={(event) => {
+                              if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                                return;
+                              }
+                              setDragOver((current) => (current === widget.key ? null : current));
+                            }}
+                            onDrop={(event) => {
+                              if (!hasImageDrag(event.dataTransfer)) {
+                                return;
+                              }
+                              void acceptDrop(widget.key, binding.max, event);
+                            }}
+                            className="field-overlay absolute bg-white"
+                          >
+                            {items.length === 0 ? (
+                              <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-stone-500">
+                                Drop images
+                              </p>
+                            ) : null}
+                            {items.length >= binding.max && hot ? (
+                              <p className="pointer-events-none absolute inset-x-1 bottom-1 text-center text-xs text-stone-700">
+                                This field holds {binding.max} images.
+                              </p>
+                            ) : null}
+                            {items.map((item, itemIndex) => {
+                              const cell = cells[itemIndex];
+                              if (!cell) {
+                                return null;
+                              }
+                              const caption =
+                                binding.layout === "grid" && numbers[itemIndex]
+                                  ? `Fig. ${numbers[itemIndex]}`
+                                  : null;
+                              return (
+                                <PlacedImage
+                                  key={item.id}
+                                  item={item}
+                                  cell={cell}
+                                  caption={caption}
+                                  onRemove={() => removePlaced(widget.key, item.id)}
+                                />
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                  </div>
+                );
+              }),
+            )}
           </div>
         </TransformComponent>
       </TransformWrapper>
@@ -662,7 +829,7 @@ export function DrawingLayout({
               value={focusedEntry.style.fontFamily}
               onChange={(event) => {
                 const fontFamily = event.target.value;
-                commitText(focused.name, 16, (current) => ({
+                commitText(focused.key, focusedEntry.style, (current) => ({
                   ...current,
                   style: { ...current.style, fontFamily },
                 }));
@@ -685,7 +852,7 @@ export function DrawingLayout({
               value={Math.round(focusedEntry.style.fontSize)}
               onChange={(event) => {
                 const fontSize = clampFontSize(Number(event.target.value));
-                commitText(focused.name, 16, (current) => ({
+                commitText(focused.key, focusedEntry.style, (current) => ({
                   ...current,
                   style: { ...current.style, fontSize },
                 }));
@@ -693,32 +860,7 @@ export function DrawingLayout({
               className={`${controlClass} w-16`}
             />
           </label>
-          <button
-            type="button"
-            aria-pressed={focusedEntry.style.bold}
-            onClick={() =>
-              commitText(focused.name, 16, (current) => ({
-                ...current,
-                style: { ...current.style, bold: !current.style.bold },
-              }))
-            }
-            className={toggleClass(focusedEntry.style.bold)}
-          >
-            Bold
-          </button>
-          <button
-            type="button"
-            aria-pressed={focusedEntry.style.italic}
-            onClick={() =>
-              commitText(focused.name, 16, (current) => ({
-                ...current,
-                style: { ...current.style, italic: !current.style.italic },
-              }))
-            }
-            className={toggleClass(focusedEntry.style.italic)}
-          >
-            Italic
-          </button>
+          <span ref={setMarkSlot} className="contents" />
           <label>
             <span className="sr-only">Color</span>
             <input
@@ -726,7 +868,7 @@ export function DrawingLayout({
               value={focusedEntry.style.color}
               onChange={(event) => {
                 const color = event.target.value;
-                commitText(focused.name, 16, (current) => ({
+                commitText(focused.key, focusedEntry.style, (current) => ({
                   ...current,
                   style: { ...current.style, color },
                 }));
@@ -741,7 +883,7 @@ export function DrawingLayout({
               aria-pressed={focusedEntry.style.align === align}
               aria-label={`Align ${align}`}
               onClick={() =>
-                commitText(focused.name, 16, (current) => ({
+                commitText(focused.key, focusedEntry.style, (current) => ({
                   ...current,
                   style: { ...current.style, align },
                 }))
@@ -761,6 +903,11 @@ export function DrawingLayout({
           {pageError ?? "Loading page."}
         </p>
       ) : null}
+      {addError ? (
+        <p role="alert" className="absolute right-2 bottom-10 left-2 text-sm text-red-700">
+          {addError}
+        </p>
+      ) : null}
       {dropError ? (
         <p role="alert" className="absolute right-2 bottom-2 left-2 text-sm text-red-700">
           {dropError}
@@ -770,13 +917,64 @@ export function DrawingLayout({
   );
 }
 
+function PlacedImage({
+  item,
+  cell,
+  caption,
+  onRemove,
+}: {
+  item: Placed;
+  cell: ImageCell;
+  caption: string | null;
+  onRemove: () => void;
+}) {
+  return (
+    <div
+      className={`absolute overflow-hidden ${caption ? "flex min-h-0 flex-col" : ""}`}
+      style={{
+        left: `${cell.x * 100}%`,
+        top: `${cell.y * 100}%`,
+        width: `${cell.width * 100}%`,
+        height: `${cell.height * 100}%`,
+      }}
+    >
+      <div className={caption ? "relative min-h-0 flex-1" : "relative h-full w-full"}>
+        {item.url ? (
+          // Blob URLs cannot go through the image optimizer.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.url} alt={item.alt} className="h-full w-full object-contain" />
+        ) : (
+          <p className="flex h-full items-center justify-center text-xs text-stone-500">
+            Capturing…
+          </p>
+        )}
+        <button
+          type="button"
+          aria-label={`Remove ${item.alt}`}
+          onClick={onRemove}
+          className="absolute top-0.5 right-0.5 rounded bg-white/90 px-1 text-xs text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+        >
+          Remove
+        </button>
+      </div>
+      {caption ? (
+        <div className="shrink-0 text-center text-[11px] leading-4 text-stone-900">{caption}</div>
+      ) : null}
+    </div>
+  );
+}
+
 function fieldStyle(box: PagePercent, page: PageSize | undefined) {
   const covered = coverBox(box, page);
+  return boxStyle(covered);
+}
+
+function boxStyle(box: PagePercent) {
   return {
-    left: `${covered.left}%`,
-    top: `${covered.top}%`,
-    width: `${covered.width}%`,
-    height: `${covered.height}%`,
+    left: `${box.left}%`,
+    top: `${box.top}%`,
+    width: `${box.width}%`,
+    height: `${box.height}%`,
   };
 }
 
@@ -794,22 +992,24 @@ function coverBox(box: PagePercent, page: PageSize | undefined): PagePercent {
   };
 }
 
-function textCss(style: TextStyle): {
-  fontFamily: string;
-  fontSize: number;
-  fontWeight: number;
-  fontStyle: "italic" | "normal";
-  color: string;
-  textAlign: TextAlign;
-} {
-  return {
-    fontFamily: style.fontFamily,
-    fontSize: style.fontSize,
-    fontWeight: style.bold ? 700 : 400,
-    fontStyle: style.italic ? "italic" : "normal",
-    color: style.color,
-    textAlign: style.align,
-  };
+function flatIndexOf(sheets: readonly Sheet[], sheetId: string, pageIndex: number): number {
+  let index = 0;
+  for (const sheet of sheets) {
+    if (sheet.id === sheetId) {
+      return index + pageIndex;
+    }
+    index += sheet.pageCount;
+  }
+  return index + pageIndex;
+}
+
+function sameStyle(left: TextStyle, right: TextStyle): boolean {
+  return (
+    left.fontFamily === right.fontFamily &&
+    left.fontSize === right.fontSize &&
+    left.color === right.color &&
+    left.align === right.align
+  );
 }
 
 function fieldLabel(name: string): string {

@@ -1,10 +1,22 @@
 import type { Box } from "./parse-extraction";
 
-export type FieldBinding = { kind: "text" } | { kind: "images"; max: number };
+export type ImageLayout = "grid" | "row" | "column";
+
+export type FieldBinding =
+  | { kind: "text"; line: "single" | "multi" }
+  | { kind: "date" }
+  | { kind: "images"; max: number; layout: ImageLayout }
+  | { kind: "check"; color: "green" | "red" };
 
 export const fieldBindings = {
-  Project_name: { kind: "text" },
-  Plan_reference: { kind: "images", max: 6 },
+  Text: { kind: "text", line: "single" },
+  textarea: { kind: "text", line: "multi" },
+  Date: { kind: "date" },
+  Plan_horizontal: { kind: "images", max: 2, layout: "row" },
+  Plan_vertical: { kind: "images", max: 2, layout: "column" },
+  img: { kind: "images", max: 6, layout: "grid" },
+  checkbox_green: { kind: "check", color: "green" },
+  checkbox_red: { kind: "check", color: "red" },
 } as const satisfies Record<string, FieldBinding>;
 
 export type PagePercent = {
@@ -26,8 +38,6 @@ export type TextAlign = "left" | "center" | "right";
 export type TextStyle = {
   fontFamily: string;
   fontSize: number;
-  bold: boolean;
-  italic: boolean;
   color: string;
   align: TextAlign;
 };
@@ -47,10 +57,30 @@ export const FULL_CROP_LONG_EDGE = 8192;
 export const TEXT_FONTS = ["Arial", "Times New Roman", "Courier New"] as const;
 
 export function bindingFor(name: string): FieldBinding | null {
-  if (!Object.prototype.hasOwnProperty.call(fieldBindings, name)) {
+  const base = name.replace(/_\d+$/, "");
+  if (!Object.prototype.hasOwnProperty.call(fieldBindings, base)) {
     return null;
   }
-  return fieldBindings[name as keyof typeof fieldBindings];
+  return fieldBindings[base as keyof typeof fieldBindings];
+}
+
+export function checkSibling(name: string): string | null {
+  const suffix = name.match(/_\d+$/)?.[0] ?? "";
+  const base = name.replace(/_\d+$/, "");
+  if (base === "checkbox_green") {
+    return `checkbox_red${suffix}`;
+  }
+  if (base === "checkbox_red") {
+    return `checkbox_green${suffix}`;
+  }
+  return null;
+}
+
+export function formatFieldDate(date: Date): string {
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = String(date.getFullYear());
+  return `${day}/${month}/${year}`;
 }
 
 export function pdfRectToPercents(
@@ -79,8 +109,9 @@ export function pdfRectToPercents(
 export function imageCells(
   count: number,
   field: { width: number; height: number },
+  layout: ImageLayout = "grid",
 ): ImageCell[] {
-  const grid = gridFor(count);
+  const grid = gridFor(count, layout);
   if (!grid || !(field.width > 0) || !(field.height > 0)) {
     return [];
   }
@@ -99,6 +130,18 @@ export function imageCells(
     width: cellWidth,
     height: cellHeight,
   }));
+}
+
+export function figureIndexes(counts: readonly number[]): number[][] {
+  let next = 1;
+  return counts.map((count) => {
+    const numbers: number[] = [];
+    for (let index = 0; index < count; index += 1) {
+      numbers.push(next);
+      next += 1;
+    }
+    return numbers;
+  });
 }
 
 export function placeImage<T>(items: readonly T[], next: T, max: number): T[] | null {
@@ -191,14 +234,35 @@ export function defaultTextStyle(fieldHeightPx: number): TextStyle {
   return {
     fontFamily: "Arial",
     fontSize: clampFontSize(fieldHeightPx * 0.6),
-    bold: false,
-    italic: false,
     color: "#1c1917",
     align: "left",
   };
 }
 
-function gridFor(count: number): { cols: number; rows: number; spots: { col: number; row: number }[] } | null {
+function gridFor(
+  count: number,
+  layout: ImageLayout,
+): { cols: number; rows: number; spots: { col: number; row: number }[] } | null {
+  if (count === 2 && layout === "column") {
+    return {
+      cols: 1,
+      rows: 2,
+      spots: [
+        { col: 0, row: 0 },
+        { col: 0, row: 1 },
+      ],
+    };
+  }
+  if (count === 2 && layout === "row") {
+    return {
+      cols: 2,
+      rows: 1,
+      spots: [
+        { col: 0, row: 0 },
+        { col: 1, row: 0 },
+      ],
+    };
+  }
   if (count === 5) {
     return {
       cols: 3,

@@ -150,4 +150,36 @@ describe("createFrameQueue", () => {
     assert.equal(peak, 1);
     queue.dispose();
   });
+
+  it("drops cached frames so the next request captures again", async () => {
+    let calls = 0;
+    const revoked: string[] = [];
+    const queue = createFrameQueue(
+      async () => {
+        calls += 1;
+        return new Blob([String(calls)]);
+      },
+      {
+        create: urls.create,
+        revoke(url) {
+          revoked.push(url);
+        },
+      },
+      async () => [{ seconds: 46.5, place: "before-near", image: new Blob(["near"]) }],
+    );
+
+    const first = await queue.request(47);
+    const around = await queue.requestAround(47);
+    queue.forget([47]);
+
+    assert.equal(queue.cached(47), null);
+    assert.equal(queue.cachedAround(47), null);
+    assert.deepEqual(revoked, [first, around[0]?.url]);
+
+    const second = await queue.request(47);
+    assert.equal(calls, 2);
+    assert.notEqual(second, first);
+    assert.equal(queue.cached(47), second);
+    queue.dispose();
+  });
 });

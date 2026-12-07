@@ -2,6 +2,7 @@
 
 import { type DragEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { replaceComponentAnalysis } from "../component-remake";
 import { detailCaption } from "../detail-links";
 import { openFrameCapture } from "../frame-capture";
 import { cycleIndex, dragStep, formatFrameTime } from "../frame-cycle";
@@ -59,6 +60,7 @@ export type FrameApi = {
   requestAround: (seconds: number) => Promise<CachedNeighbor[]>;
   cachedAround: (seconds: number) => CachedNeighbor[] | null;
   captureFull: (seconds: number) => Promise<Blob>;
+  forget: (seconds: readonly number[]) => void;
 };
 
 function openHeld(video: Blob): HeldQueue {
@@ -130,6 +132,12 @@ export function useAnalysisFrames(video: Blob | null): FrameApi {
         }
         return held.current.queue.cachedAround(seconds);
       },
+      forget(seconds) {
+        if (!held.current || held.current.video !== video) {
+          return;
+        }
+        held.current.queue.forget(seconds);
+      },
       captureFull(seconds) {
         const current = session();
         if (!current) {
@@ -162,11 +170,17 @@ export function AnalysisFindings({
   video,
   captured,
   frames,
+  canRemake,
+  onRemake,
+  onAnalysis,
 }: {
   text: string;
   video: Blob | null;
   captured: CapturedExtraction;
   frames: FrameApi;
+  canRemake: boolean;
+  onRemake: (componentId: string) => Promise<string>;
+  onAnalysis: (text: string) => void;
 }) {
   const parsed = readFindings(text);
   const [seenVideo, setSeenVideo] = useState(video);
@@ -174,12 +188,16 @@ export function AnalysisFindings({
   const [sharedShots, setSharedShots] = useState<SharedShot[]>([]);
   const [manualByReason, setManualByReason] = useState<Record<string, ManualFrame[]>>({});
   const [capture, setCapture] = useState<CaptureRequest | null>(null);
+  const [remakingId, setRemakingId] = useState<string | null>(null);
+  const [remakeError, setRemakeError] = useState<{ id: string; message: string } | null>(null);
 
   if (seenVideo !== video) {
     setSeenVideo(video);
     setSharedShots([]);
     setManualByReason({});
     setCapture(null);
+    setRemakingId(null);
+    setRemakeError(null);
   }
 
   const drawings = useShownImages(captured.drawings);
@@ -196,6 +214,32 @@ export function AnalysisFindings({
 
   function addShared(shot: Omit<SharedShot, "id">) {
     setSharedShots((current) => [...current, { id: crypto.randomUUID(), ...shot }]);
+  }
+
+  async function remake(component: AnalysisComponent) {
+    if (drawingsFor(drawings, component.id).length === 0) {
+      setRemakeError({ id: component.id, message: "No drawing for this component." });
+      return;
+    }
+    setRemakingId(component.id);
+    setRemakeError(null);
+    try {
+      const next = await onRemake(component.id);
+      const merged = replaceComponentAnalysis(text, component.id, next);
+      frames.forget(component.reasons.map((reason) => reason.seconds));
+      setManualByReason((current) => withoutComponent(current, component.id));
+      onAnalysis(merged);
+    } catch (caught: unknown) {
+      if (caught instanceof DOMException && caught.name === "AbortError") {
+        return;
+      }
+      setRemakeError({
+        id: component.id,
+        message: caught instanceof Error ? caught.message : "Could not analyse this component.",
+      });
+    } finally {
+      setRemakingId((current) => (current === component.id ? null : current));
+    }
   }
 
   return (
@@ -233,14 +277,30 @@ export function AnalysisFindings({
                 <p className="text-sm text-stone-600">None.</p>
               ) : (
                 components.map((component) => (
-                  <div key={component.id} className="rounded-md border border-stone-200">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(component.id)}
-                      className={`${buttonClass} font-medium`}
-                    >
-                      <span>{component.id}</span>
-                    </button>
+                  <div key={component.id} className="flex flex-col gap-1">
+                    <div className="flex items-stretch rounded-md border border-stone-200">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(component.id)}
+                        className={`${buttonClass} min-w-0 flex-1 font-medium`}
+                      >
+                        <span>{component.id}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remake ${component.id}`}
+                        disabled={!canRemake || remakingId !== null}
+                        onClick={() => void remake(component)}
+                        className="shrink-0 border-l border-stone-200 px-3 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-50"
+                      >
+                        {remakingId === component.id ? "Remaking…" : "Remake"}
+                      </button>
+                    </div>
+                    {remakeError?.id === component.id ? (
+                      <p role="alert" className="text-sm text-red-700">
+                        {remakeError.message}
+                      </p>
+                    ) : null}
                   </div>
                 ))
               )}
@@ -748,6 +808,20 @@ function readFindings(
     }
     return { kind: "raw", text: formatResult(text) };
   }
+}
+
+function withoutComponent(
+  current: Record<string, ManualFrame[]>,
+  componentId: string,
+): Record<string, ManualFrame[]> {
+  const prefix = `${componentId}\0`;
+  const next: Record<string, ManualFrame[]> = {};
+  for (const [key, frames] of Object.entries(current)) {
+    if (!key.startsWith(prefix)) {
+      next[key] = frames;
+    }
+  }
+  return next;
 }
 
 function formatResult(text: string): string {

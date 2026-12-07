@@ -13,6 +13,7 @@ export type AnalyseImage = {
 export type AnalyseRequest = {
   name: string;
   blurry: boolean;
+  component: string | null;
   floorplans: AnalyseImage[];
   drawings: AnalyseImage[];
   details: AnalyseImage[];
@@ -21,10 +22,15 @@ export type AnalyseRequest = {
 export function buildAnalyseForm(
   file: { name: string; isBlurry: boolean },
   captured: CapturedExtraction,
+  componentId?: string,
 ): FormData {
   const form = new FormData();
   form.set("name", file.name);
   form.set("blurry", file.isBlurry ? "true" : "false");
+  const component = componentId?.trim();
+  if (component) {
+    form.set("component", component);
+  }
   const sourceCount = captured.sources.length;
   for (const image of captured.floorplans) {
     form.append("floorplan", pngFile(image.blob));
@@ -73,16 +79,33 @@ export async function readAnalyseForm(
   if (!details.ok) {
     return { ok: false, status: 400, error: details.error };
   }
+  const component = readComponent(form.get("component"));
+  if (!component.ok) {
+    return { ok: false, status: 400, error: component.error };
+  }
   return {
     ok: true,
     request: {
       name,
       blurry: blurry === "true",
+      component: component.value,
       floorplans: floorplans.images,
       drawings: drawings.images,
       details: details.images,
     },
   };
+}
+
+function readComponent(
+  value: FormDataEntryValue | null,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== "string" || value.trim() === "") {
+    return { ok: false, error: "Name the component to analyse." };
+  }
+  return { ok: true, value: value.trim() };
 }
 
 function pngFile(blob: Blob): File {

@@ -48,6 +48,7 @@ export async function POST(request: Request) {
           floorplans: parsed.request.floorplans,
           drawings: parsed.request.drawings,
           details: parsed.request.details,
+          component: parsed.request.component,
         }),
       },
       {

@@ -5,9 +5,12 @@ import {
   FULL_CROP_SCALE,
   IMAGE_DRAG_TYPE,
   bindingFor,
+  checkSibling,
   decodeImageDrag,
   defaultTextStyle,
   encodeImageDrag,
+  figureIndexes,
+  formatFieldDate,
   fullCropScale,
   imageCells,
   pdfRectToPercents,
@@ -19,8 +22,20 @@ const PAGE = { width: 764.985826771654, height: 1132.97952755906 };
 
 describe("bindingFor", () => {
   it("maps the template names and ignores the rest", () => {
-    assert.deepEqual(bindingFor("Project_name"), { kind: "text" });
-    assert.deepEqual(bindingFor("Plan_reference"), { kind: "images", max: 6 });
+    assert.deepEqual(bindingFor("Text"), { kind: "text", line: "single" });
+    assert.deepEqual(bindingFor("Text_5"), { kind: "text", line: "single" });
+    assert.deepEqual(bindingFor("textarea"), { kind: "text", line: "multi" });
+    assert.deepEqual(bindingFor("textarea_3"), { kind: "text", line: "multi" });
+    assert.deepEqual(bindingFor("Date"), { kind: "date" });
+    assert.deepEqual(bindingFor("Plan_horizontal"), { kind: "images", max: 2, layout: "row" });
+    assert.deepEqual(bindingFor("Plan_horizontal_2"), { kind: "images", max: 2, layout: "row" });
+    assert.deepEqual(bindingFor("Plan_vertical"), { kind: "images", max: 2, layout: "column" });
+    assert.deepEqual(bindingFor("img"), { kind: "images", max: 6, layout: "grid" });
+    assert.deepEqual(bindingFor("img_2"), { kind: "images", max: 6, layout: "grid" });
+    assert.deepEqual(bindingFor("checkbox_green"), { kind: "check", color: "green" });
+    assert.deepEqual(bindingFor("checkbox_red_2"), { kind: "check", color: "red" });
+    assert.equal(bindingFor("Project_name"), null);
+    assert.equal(bindingFor("Plan_reference"), null);
     assert.equal(bindingFor("Other_field"), null);
   });
 });
@@ -119,6 +134,45 @@ describe("imageCells", () => {
     assert.deepEqual(imageCells(0, { width: 100, height: 100 }), []);
     assert.deepEqual(imageCells(7, { width: 100, height: 100 }), []);
   });
+
+  it("stacks two cells in one column", () => {
+    const cells = imageCells(2, { width: 400, height: 200 }, "column");
+
+    assert.equal(cells.length, 2);
+    assert.equal(cells[0].x, cells[1].x);
+    assert.equal(cells[0].width, cells[1].width);
+    assert.ok(cells[1].y > cells[0].y + cells[0].height);
+    for (const cell of cells) {
+      assert.ok(cell.x >= 0);
+      assert.ok(cell.y >= 0);
+      assert.ok(cell.x + cell.width <= 1 + 1e-9);
+      assert.ok(cell.y + cell.height <= 1 + 1e-9);
+    }
+  });
+});
+
+describe("checkSibling", () => {
+  it("pairs green and red that share a suffix", () => {
+    assert.equal(checkSibling("checkbox_green_2"), "checkbox_red_2");
+    assert.equal(checkSibling("checkbox_red_2"), "checkbox_green_2");
+    assert.equal(checkSibling("checkbox_green"), "checkbox_red");
+    assert.equal(checkSibling("checkbox_red"), "checkbox_green");
+    assert.equal(checkSibling("Text"), null);
+  });
+});
+
+describe("formatFieldDate", () => {
+  it("pads day and month", () => {
+    assert.equal(formatFieldDate(new Date(2026, 11, 7)), "07/12/2026");
+    assert.equal(formatFieldDate(new Date(2026, 0, 1)), "01/01/2026");
+  });
+});
+
+describe("figureIndexes", () => {
+  it("numbers images on one page in field order", () => {
+    assert.deepEqual(figureIndexes([2, 1]), [[1, 2], [3]]);
+    assert.deepEqual(figureIndexes([0, 2]), [[], [1, 2]]);
+  });
 });
 
 describe("placeImage", () => {
@@ -191,8 +245,6 @@ describe("defaultTextStyle", () => {
     assert.deepEqual(defaultTextStyle(50), {
       fontFamily: "Arial",
       fontSize: 30,
-      bold: false,
-      italic: false,
       color: "#1c1917",
       align: "left",
     });

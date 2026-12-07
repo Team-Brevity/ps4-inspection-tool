@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { buildAnalyseForm } from "../analyse-request";
+import { captureForComponent } from "../component-remake";
 import type { CapturedExtraction } from "../render-extraction";
 import type { VideoUploadRef } from "../video-upload";
 import { AnalysisFindings, useAnalysisFrames } from "./analysis-findings";
@@ -45,6 +46,7 @@ export function AnalysisView({
 }) {
   const headingId = useId();
   const onCompleteRef = useRef(onComplete);
+  const remakeAbort = useRef<AbortController | null>(null);
   onCompleteRef.current = onComplete;
   const [phase, setPhase] = useState<Phase>(
     mockAnalysis
@@ -55,6 +57,10 @@ export function AnalysisView({
   );
   const [stageIndex, setStageIndex] = useState(0);
   const frames = useAnalysisFrames(video);
+
+  useEffect(() => {
+    return () => remakeAbort.current?.abort();
+  }, []);
 
   useEffect(() => {
     if (mockAnalysis || !upload || phase.kind !== "uploading") {
@@ -125,29 +131,14 @@ export function AnalysisView({
     }, STAGE_MS);
     void (async () => {
       try {
-        const response = await fetch("/api/gemini/analyse", {
-          method: "POST",
-          body: buildAnalyseForm(
-            { name: upload.name, isBlurry: upload.isBlurry },
-            captured,
-          ),
-          signal: abort.signal,
-        });
-        const payload: unknown = await response.json();
+        const text = await postAnalysis(
+          buildAnalyseForm({ name: upload.name, isBlurry: upload.isBlurry }, captured),
+          abort.signal,
+        );
         if (abort.signal.aborted) {
           return;
         }
-        const record = asRecord(payload);
-        const text = stringField(record, "text");
-        if (!response.ok || !text) {
-          setPhase({
-            kind: "error",
-            message: stringField(record, "error") ?? "Could not analyse this video.",
-          });
-          return;
-        }
-        setPhase({ kind: "done", text });
-        onCompleteRef.current?.(text);
+        applyAnalysis(text);
       } catch (caught: unknown) {
         if (abort.signal.aborted) {
           return;
@@ -165,6 +156,28 @@ export function AnalysisView({
       clearInterval(timer);
     };
   }, [captured, mockAnalysis, phase.kind, upload]);
+
+  function applyAnalysis(text: string) {
+    setPhase({ kind: "done", text });
+    onCompleteRef.current?.(text);
+  }
+
+  async function remakeComponent(componentId: string) {
+    if (!upload) {
+      throw new Error("Video is not available.");
+    }
+    remakeAbort.current?.abort();
+    const abort = new AbortController();
+    remakeAbort.current = abort;
+    return postAnalysis(
+      buildAnalyseForm(
+        { name: upload.name, isBlurry: upload.isBlurry },
+        captureForComponent(captured, componentId),
+        componentId,
+      ),
+      abort.signal,
+    );
+  }
 
   const showStages = phase.kind === "active";
 
@@ -219,11 +232,34 @@ export function AnalysisView({
           >
             <DrawingLayout captured={captured} captureFrame={video ? frames.captureFull : null} />
           </section>
-          <AnalysisFindings text={phase.text} video={video} captured={captured} frames={frames} />
+            <AnalysisFindings
+              text={phase.text}
+              video={video}
+              captured={captured}
+              frames={frames}
+              canRemake={upload !== null}
+              onRemake={remakeComponent}
+              onAnalysis={applyAnalysis}
+            />
         </div>
       ) : null}
     </section>
   );
+}
+
+async function postAnalysis(body: FormData, signal: AbortSignal): Promise<string> {
+  const response = await fetch("/api/gemini/analyse", {
+    method: "POST",
+    body,
+    signal,
+  });
+  const payload: unknown = await response.json();
+  const record = asRecord(payload);
+  const text = stringField(record, "text");
+  if (!response.ok || !text) {
+    throw new Error(stringField(record, "error") ?? "Could not analyse this video.");
+  }
+  return text;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

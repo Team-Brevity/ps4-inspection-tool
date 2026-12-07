@@ -187,6 +187,24 @@ describe("analysis pieces", () => {
       "Follow the system instruction and return only the JSON object.",
     ]);
   });
+
+  it("tells Gemini to return only the named component", () => {
+    const pieces = analysisPieces({
+      video: { uri: "uri", mimeType: "video/mp4" },
+      floorplans: [{ label: "Page 1", data: "floor" }],
+      drawings: [{ label: "UNIT A", data: "drawing" }],
+      details: [],
+      component: "UNIT A",
+    });
+    const text = pieces.filter((piece) => piece.kind === "text").map((piece) => piece.text);
+    assert.deepEqual(text, [
+      "Site walkthrough video:",
+      "Full room layout (images) — Page 1:",
+      "Cropped view — UNIT A:",
+      "Follow the system instruction and return only the JSON object.",
+      'Analyse only UNIT A. Return a JSON object whose only key is "UNIT A".',
+    ]);
+  });
 });
 
 describe("analyse form", () => {
@@ -224,6 +242,35 @@ describe("analyse form", () => {
       ["Page 1, a.pdf", "Page 2, b.pdf"],
     );
     assert.deepEqual(parsed.request.drawings, []);
+    assert.equal(parsed.request.component, null);
+  });
+
+  it("sends one component id with the same video and images", async () => {
+    const png = new Blob([Uint8Array.from([1, 2, 3])], { type: "image/png" });
+    const captured: CapturedExtraction = {
+      sources: [{ name: "a.pdf", data: new Uint8Array() }],
+      floorplans: [],
+      drawings: [
+        { sourceIndex: 0, page: 1, box: [0, 0, 1, 1], name: "UNIT A", blob: png },
+      ],
+      details: [],
+      notes: [],
+    };
+    const form = buildAnalyseForm(
+      { name: "files/abc-123", isBlurry: false },
+      captured,
+      "UNIT A",
+    );
+    const parsed = await readAnalyseForm(form);
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) {
+      return;
+    }
+    assert.equal(parsed.request.component, "UNIT A");
+    assert.deepEqual(
+      parsed.request.drawings.map((image) => image.label),
+      ["UNIT A"],
+    );
   });
 });
 

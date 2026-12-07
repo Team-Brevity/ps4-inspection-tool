@@ -52,6 +52,7 @@ export type FrameQueue = {
   cached: (seconds: number) => string | null;
   requestAround: (seconds: number) => Promise<CachedNeighbor[]>;
   cachedAround: (seconds: number) => CachedNeighbor[] | null;
+  forget: (seconds: readonly number[]) => void;
   dispose: () => void;
 };
 
@@ -63,6 +64,7 @@ export function createFrameQueue(
 ): FrameQueue {
   const cache = new Map<number, string>();
   const aroundCache = new Map<number, CachedNeighbor[]>();
+  const epoch = new Map<number, number>();
   const inflight = new Map<number, Promise<string>>();
   const aroundInflight = new Map<number, Promise<CachedNeighbor[]>>();
   const pending: Job[] = [];
@@ -98,7 +100,12 @@ export function createFrameQueue(
     runAround(job);
   }
 
+  function stampOf(seconds: number) {
+    return epoch.get(seconds) ?? 0;
+  }
+
   function runFrame(job: FrameJob) {
+    const stamp = stampOf(job.seconds);
     let result: Promise<Blob>;
     try {
       result = capture(job.seconds);
@@ -113,6 +120,12 @@ export function createFrameQueue(
         if (disposed) {
           running = false;
           job.reject(new Error(CLOSED));
+          return;
+        }
+        if (stampOf(job.seconds) !== stamp) {
+          running = false;
+          job.reject(new Error(NO_FRAME));
+          pump();
           return;
         }
         const url = urls.create(blob);
@@ -171,6 +184,7 @@ export function createFrameQueue(
       pump();
       return;
     }
+    const stamp = stampOf(job.seconds);
     let result: ReturnType<AroundCapture>;
     try {
       result = around(job.seconds);
@@ -185,6 +199,12 @@ export function createFrameQueue(
         if (disposed) {
           running = false;
           job.reject(new Error(CLOSED));
+          return;
+        }
+        if (stampOf(job.seconds) !== stamp) {
+          running = false;
+          job.reject(new Error(NO_FRAME));
+          pump();
           return;
         }
         const frames = raw
@@ -274,6 +294,28 @@ export function createFrameQueue(
     },
     cachedAround(seconds) {
       return aroundCache.get(seconds) ?? null;
+    },
+    forget(seconds) {
+      if (disposed) {
+        return;
+      }
+      for (const second of seconds) {
+        epoch.set(second, stampOf(second) + 1);
+        const url = cache.get(second);
+        if (url) {
+          urls.revoke(url);
+        }
+        cache.delete(second);
+        inflight.delete(second);
+        const aroundFrames = aroundCache.get(second);
+        if (aroundFrames) {
+          for (const frame of aroundFrames) {
+            urls.revoke(frame.url);
+          }
+        }
+        aroundCache.delete(second);
+        aroundInflight.delete(second);
+      }
     },
     dispose() {
       if (disposed) {
