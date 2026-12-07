@@ -52,6 +52,8 @@ const TEXT_SIZE_MIN = 8;
 const TEXT_SIZE_MAX = 96;
 
 export const IMAGE_DRAG_TYPE = "application/x-inspection-image";
+export const FIELD_BORDER_PAD_PT = 3;
+export const CHECK_COLORS = { green: "#15803d", red: "#b91c1c" } as const;
 export const FULL_CROP_SCALE = 8;
 export const FULL_CROP_LONG_EDGE = 8192;
 export const TEXT_FONTS = ["Arial", "Times New Roman", "Courier New"] as const;
@@ -81,6 +83,23 @@ export function formatFieldDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const year = String(date.getFullYear());
   return `${day}/${month}/${year}`;
+}
+
+export function fieldCoverBox(
+  box: PagePercent,
+  page: { width: number; height: number },
+): PagePercent {
+  if (!(page.width > 0) || !(page.height > 0)) {
+    return box;
+  }
+  const padX = (FIELD_BORDER_PAD_PT / page.width) * 100;
+  const padY = (FIELD_BORDER_PAD_PT / page.height) * 100;
+  return {
+    left: box.left - padX,
+    top: box.top - padY,
+    width: box.width + padX * 2,
+    height: box.height + padY * 2,
+  };
 }
 
 export function pdfRectToPercents(

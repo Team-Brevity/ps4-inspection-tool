@@ -10,6 +10,9 @@ import {
   defaultTextStyle,
   encodeImageDrag,
   figureIndexes,
+  CHECK_COLORS,
+  FIELD_BORDER_PAD_PT,
+  fieldCoverBox,
   formatFieldDate,
   fullCropScale,
   imageCells,
@@ -37,6 +40,19 @@ describe("bindingFor", () => {
     assert.equal(bindingFor("Project_name"), null);
     assert.equal(bindingFor("Plan_reference"), null);
     assert.equal(bindingFor("Other_field"), null);
+  });
+});
+
+describe("fieldCoverBox", () => {
+  it("pads each side by 3pt", () => {
+    assert.equal(FIELD_BORDER_PAD_PT, 3);
+    assert.deepEqual(CHECK_COLORS, { green: "#15803d", red: "#b91c1c" });
+    assert.deepEqual(fieldCoverBox({ left: 10, top: 20, width: 30, height: 40 }, { width: 300, height: 600 }), {
+      left: 9,
+      top: 19.5,
+      width: 32,
+      height: 41,
+    });
   });
 });
 

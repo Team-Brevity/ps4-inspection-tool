@@ -18,7 +18,9 @@ import type { CapturedExtraction } from "../render-extraction";
 import { loadPdfDocument } from "../render-extraction";
 import { renderFullCrop } from "../render-full-crop";
 import { SNIP_MAX_SCALE, SNIP_MIN_SCALE } from "../snip-box";
+import { composeReport, type ReportField, type ReportImage } from "../compose-report";
 import {
+  CHECK_COLORS,
   IMAGE_DRAG_TYPE,
   TEXT_FONTS,
   bindingFor,
@@ -26,6 +28,7 @@ import {
   clampFontSize,
   decodeImageDrag,
   defaultTextStyle,
+  fieldCoverBox,
   figureIndexes,
   formatFieldDate,
   imageCells,
@@ -42,8 +45,7 @@ import { FieldEditor } from "./field-editor";
 
 const TEMPLATE_URL = `/templates/${encodeURIComponent("Construction Monitoring Record - form - V2.0.pdf")}`;
 const EXTRA_URL = `/templates/${encodeURIComponent("Construction Monitoring Record - form_2 - V2.0.pdf")}`;
-const BORDER_PAD_PT = 3;
-const CHECK_FILL = { green: "#15803d", red: "#b91c1c" } as const;
+const DOWNLOAD_NAME = "Construction Monitoring Record.pdf";
 
 type ViewTool = "arrow" | "zoom" | "pinch";
 
@@ -109,6 +111,7 @@ export function DrawingLayout({
   const urls = useRef(new Set<string>());
   const mounted = useRef(true);
   const addingRef = useRef(false);
+  const exportingRef = useRef(false);
   const styleSnapshot = useRef<Record<string, TextStyle>>({});
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [widgets, setWidgets] = useState<Widget[]>([]);
@@ -117,6 +120,8 @@ export function DrawingLayout({
   const [pageError, setPageError] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [textByKey, setTextByKey] = useState<Record<string, TextEntry>>({});
   const [imagesByKey, setImagesByKey] = useState<Record<string, Placed[]>>({});
   const [checksByKey, setChecksByKey] = useState<Record<string, boolean>>({});
@@ -570,12 +575,97 @@ export function DrawingLayout({
     }
   }
 
+  async function downloadPdf() {
+    if (exportingRef.current || !ready) {
+      return;
+    }
+    if (Object.values(imagesByKey).some((items) => items.some((item) => !item.url))) {
+      setExportError("Wait for images to finish capturing.");
+      return;
+    }
+    exportingRef.current = true;
+    setExporting(true);
+    setExportError(null);
+    try {
+      const fields: ReportField[] = [];
+      for (const widget of widgets) {
+        const binding = bindingFor(widget.name);
+        const page = pageSizes[widget.flatIndex];
+        if (!binding || !page) {
+          continue;
+        }
+        if (binding.kind === "check") {
+          if (checksByKey[widget.key] === true) {
+            fields.push({
+              kind: "check",
+              pageIndex: widget.flatIndex,
+              box: widget.box,
+              color: binding.color,
+              on: true,
+            });
+          }
+          continue;
+        }
+        if (binding.kind === "text" || binding.kind === "date") {
+          const entry = entryFor(widget);
+          fields.push({
+            kind: "text",
+            pageIndex: widget.flatIndex,
+            box: widget.box,
+            value: entry.value,
+            style: entry.style,
+            line: binding.kind === "date" ? "single" : binding.line,
+            cssHeight: page.cssHeight,
+          });
+          continue;
+        }
+        const items = imagesByKey[widget.key] ?? [];
+        const numbers = binding.layout === "grid" ? figureNumbers(widget) : [];
+        const images: ReportImage[] = [];
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index];
+          if (!item.url) {
+            continue;
+          }
+          images.push({
+            bytes: await readBlob(item.url),
+            caption: binding.layout === "grid" && numbers[index] ? `Fig. ${numbers[index]}` : null,
+          });
+        }
+        fields.push({
+          kind: "images",
+          pageIndex: widget.flatIndex,
+          box: widget.box,
+          layout: binding.layout,
+          images,
+          cssHeight: page.cssHeight,
+        });
+      }
+      savePdf(
+        await composeReport(
+          sheets.map((sheet) => ({ bytes: sheet.bytes })),
+          fields,
+        ),
+        DOWNLOAD_NAME,
+      );
+    } catch (caught: unknown) {
+      if (mounted.current) {
+        setExportError(caught instanceof Error ? caught.message : "Could not download this PDF.");
+      }
+    } finally {
+      exportingRef.current = false;
+      if (mounted.current) {
+        setExporting(false);
+      }
+    }
+  }
+
   return (
     <div ref={frameRef} className="absolute inset-0">
       <div
         role="group"
         aria-label="View tools"
-        className="view-tools absolute top-2 left-2 z-20 flex gap-1 rounded-md border border-stone-300 bg-white p-1 shadow-sm"
+        className="view-tools absolute top-2 left-2 z-20 flex max-w-[calc(100%-1rem)] flex-wrap gap-1 rounded-md border border-stone-300 bg-white p-1 shadow-sm"
       >
         {(
           [
@@ -601,6 +691,14 @@ export function DrawingLayout({
           className={`${toggleClass(false)} disabled:opacity-50`}
         >
           {adding ? "Adding…" : "Add page"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void downloadPdf()}
+          disabled={!ready || exporting}
+          className={`${toggleClass(false)} disabled:opacity-50`}
+        >
+          {exporting ? "Downloading…" : "Download"}
         </button>
       </div>
       <TransformWrapper
@@ -675,7 +773,7 @@ export function DrawingLayout({
                               onClick={() => toggleCheck(widget)}
                               style={{
                                 ...boxStyle(widget.box),
-                                background: on ? CHECK_FILL[binding.color] : "transparent",
+                                background: on ? CHECK_COLORS[binding.color] : "transparent",
                               }}
                               className="field-overlay absolute border-0 p-0"
                             />
@@ -908,6 +1006,11 @@ export function DrawingLayout({
           {addError}
         </p>
       ) : null}
+      {exportError ? (
+        <p role="alert" className="absolute top-14 right-2 left-2 z-20 text-sm text-red-700">
+          {exportError}
+        </p>
+      ) : null}
       {dropError ? (
         <p role="alert" className="absolute right-2 bottom-2 left-2 text-sm text-red-700">
           {dropError}
@@ -965,8 +1068,10 @@ function PlacedImage({
 }
 
 function fieldStyle(box: PagePercent, page: PageSize | undefined) {
-  const covered = coverBox(box, page);
-  return boxStyle(covered);
+  if (!page) {
+    return boxStyle(box);
+  }
+  return boxStyle(fieldCoverBox(box, page));
 }
 
 function boxStyle(box: PagePercent) {
@@ -975,20 +1080,6 @@ function boxStyle(box: PagePercent) {
     top: `${box.top}%`,
     width: `${box.width}%`,
     height: `${box.height}%`,
-  };
-}
-
-function coverBox(box: PagePercent, page: PageSize | undefined): PagePercent {
-  if (!page || !(page.width > 0) || !(page.height > 0)) {
-    return box;
-  }
-  const padX = (BORDER_PAD_PT / page.width) * 100;
-  const padY = (BORDER_PAD_PT / page.height) * 100;
-  return {
-    left: box.left - padX,
-    top: box.top - padY,
-    width: box.width + padX * 2,
-    height: box.height + padY * 2,
   };
 }
 
@@ -1064,6 +1155,27 @@ function placeBar(field: HTMLElement, frame: HTMLElement, bar: HTMLElement) {
   const maxLeft = Math.max(8, frameRect.width - width - 8);
   const left = Math.min(Math.max(8, fieldRect.left - frameRect.left), maxLeft);
   return { top, left };
+}
+
+async function readBlob(url: string): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error("Could not download this PDF.");
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+function savePdf(bytes: Uint8Array, filename: string) {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const url = URL.createObjectURL(new Blob([copy.buffer], { type: "application/pdf" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 function isCancel(caught: unknown): boolean {
