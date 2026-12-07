@@ -16,6 +16,7 @@ import {
   openAnalysis,
   screenForResults,
 } from "@/features/pdf-gemini/view-state";
+import { shownError } from "@/features/pdf-gemini/readable-error";
 import {
   onVideoIdentityChange,
   runVideoUpload,
@@ -29,6 +30,9 @@ import {
 } from "@/features/video-audio-cleanup/ui/video-audio-cleanup";
 
 type ReadyVideo = Extract<VideoSelection, { status: "ready" }>;
+
+const panelClass =
+  "flex min-w-0 flex-col gap-4 rounded-md border border-line bg-surface p-4 shadow-[0_1px_2px_rgb(28_25_23/0.06),0_14px_32px_-20px_rgb(28_25_23/0.28)] sm:p-6";
 
 export function InspectionPanels({
   mockAnalysis = null,
@@ -144,7 +148,7 @@ export function InspectionPanels({
     if (!uploadFailed.current) {
       const fromAttach = captured === null;
       setCaptured(next);
-      // REMOVE before publishing. Send PDF opens the analysis page when APP_ENV is test.
+      // REMOVE before publishing. Analyze PDF opens the analysis page when APP_ENV is test.
       if (opensAnalysisOnSend(mockAnalysis, fromAttach)) {
         setAnalysing(true);
       }
@@ -178,17 +182,19 @@ export function InspectionPanels({
     <>
       <div
         hidden={screen.screen !== "attach"}
-        className="grid grid-cols-1 overflow-hidden rounded-md border border-stone-200 bg-white md:grid-cols-2"
+        className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${
+          screen.screen === "attach" ? "screen-enter" : ""
+        }`}
       >
-        <section className="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
+        <section className={panelClass}>
           <h2 className="text-lg font-semibold tracking-tight">
             Inspection video
           </h2>
           <VideoAudioCleanup onReady={setVideoReady} onVideo={handleVideo} />
         </section>
-        <section className="flex min-w-0 flex-col gap-4 border-t border-stone-200 p-4 sm:p-6 md:border-t-0 md:border-l">
+        <section className={panelClass}>
           <h2 className="text-lg font-semibold tracking-tight">
-            Inspection PDF
+            Drawings PDF
           </h2>
           <PdfToGemini
             videoReady={videoReady}
@@ -252,8 +258,7 @@ async function postVideo(blob: Blob, mimeType: string): Promise<UploadAttempt> {
     const name = typeof record.name === "string" ? record.name : null;
     const uri = typeof record.uri === "string" ? record.uri : null;
     const type = typeof record.mimeType === "string" ? record.mimeType : mimeType;
-    const error =
-      typeof record.error === "string" ? record.error : "Could not upload this video.";
+    const error = shownError(record.error, "Could not upload this video.");
     if (!response.ok || !name || !uri) {
       return { ok: false, name, error };
     }
@@ -262,7 +267,7 @@ async function postVideo(blob: Blob, mimeType: string): Promise<UploadAttempt> {
     return {
       ok: false,
       name: null,
-      error: caught instanceof Error ? caught.message : "Could not upload this video.",
+      error: shownError(caught, "Could not upload this video."),
     };
   }
 }
@@ -275,13 +280,15 @@ async function deleteRemote(name: string) {
     );
     if (!response.ok) {
       const payload: unknown = await response.json().catch(() => null);
-      const message =
+      const message = shownError(
         payload &&
-        typeof payload === "object" &&
-        "error" in payload &&
-        typeof payload.error === "string"
+          typeof payload === "object" &&
+          "error" in payload &&
+          typeof payload.error === "string"
           ? payload.error
-          : "Could not delete the previous video.";
+          : null,
+        "Could not delete the previous video.",
+      );
       return message;
     }
     return null;

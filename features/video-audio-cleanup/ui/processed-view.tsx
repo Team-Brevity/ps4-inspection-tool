@@ -1,16 +1,12 @@
 "use client";
 
-import { BLURRY_VARIANCE } from "../video/blur-meter";
-
 type ProcessedViewProps = {
   url: string;
-  isBlurry: boolean;
-  variance: number;
 };
 
-export function ProcessedView({ url, isBlurry, variance }: ProcessedViewProps) {
+export function ProcessedView({ url }: ProcessedViewProps) {
   return (
-    <section className="flex flex-col gap-3">
+    <div className="mx-auto h-60 w-full max-w-sm overflow-hidden rounded-md bg-ink">
       <video
         key={url}
         src={url}
@@ -18,19 +14,8 @@ export function ProcessedView({ url, isBlurry, variance }: ProcessedViewProps) {
         playsInline
         preload="metadata"
         aria-label="Processed video"
-        className="w-full rounded-md bg-black"
+        className="h-full w-full object-contain"
       />
-      <p
-        role="status"
-        className={`text-sm ${
-          isBlurry
-            ? "text-amber-800"
-            : "text-stone-600"
-        }`}
-      >
-        {isBlurry ? "This video is blurry." : "This video is not blurry."}{" "}
-        Median variance {Math.round(variance)}. Cutoff {BLURRY_VARIANCE}.
-      </p>
-    </section>
+    </div>
   );
 }

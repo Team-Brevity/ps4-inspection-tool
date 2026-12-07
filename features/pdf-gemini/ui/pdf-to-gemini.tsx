@@ -5,6 +5,7 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 import { AttachmentBox } from "@/features/video-audio-cleanup/ui/attachment-box";
 import { mergePdfs } from "../merge-pdfs";
 import { ExtractionParseError, parseExtraction } from "../parse-extraction";
+import { shownError } from "../readable-error";
 import {
   renderExtraction,
   type CapturedExtraction,
@@ -14,6 +15,7 @@ import {
   addPdfFiles,
   attachmentsChanged,
   isPdfFile,
+  PDF_FILE_LIMIT,
   removePdfFile,
 } from "../select-pdfs";
 import { sourcePageRefs } from "../source-page-refs";
@@ -70,7 +72,7 @@ export function PdfToGemini({
     setFiles(next.files);
     setError(
       next.error === "limit"
-        ? "Only 3 PDFs can be attached."
+        ? `Only ${PDF_FILE_LIMIT} PDFs can be attached.`
         : next.error === "type"
           ? "Choose a PDF file."
           : null,
@@ -161,7 +163,7 @@ export function PdfToGemini({
             : null;
         if (!response.ok || !reply) {
           setPhase("error");
-          setError(message ?? "Could not send this PDF.");
+          setError(shownError(message, "Could not send this PDF."));
           return;
         }
         let extraction;
@@ -171,7 +173,7 @@ export function PdfToGemini({
           setPhase("error");
           setError(
             caught instanceof ExtractionParseError
-              ? caught.raw
+              ? shownError(caught.raw, "Could not read the Gemini reply.")
               : "Could not read the Gemini reply.",
           );
           return;
@@ -191,16 +193,14 @@ export function PdfToGemini({
           return;
         }
         setPhase("error");
-        setError(
-          caught instanceof Error ? caught.message : "Could not send this PDF.",
-        );
+        setError(shownError(caught, "Could not send this PDF."));
       }
     })();
   }
 
   const status =
     phase === "sending"
-      ? `Sending ${files.length === 1 ? files[0]?.name : `${files.length} PDFs`} to Gemini.`
+      ? `Processing ${files.length === 1 ? files[0]?.name : `${files.length} PDFs`}...`
       : phase === "error"
         ? (error ?? "Could not send this PDF.")
         : null;
@@ -220,23 +220,23 @@ export function PdfToGemini({
         fileName={null}
         onFiles={onFiles}
         accept="application/pdf,.pdf"
-        dropLabel="Drop up to 3 PDFs here, or click to choose files"
-        emptyHint="PDF, up to 3 files"
+        dropLabel="Drop your drawing PDFs here, or click to choose files"
+        emptyHint=""
       />
       {files.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {files.map((file, index) => (
             <li
               key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
-              className="flex items-center justify-between gap-3 rounded-md border border-stone-200 bg-white px-3 py-2"
+              className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface px-3 py-2"
             >
-              <span className="min-w-0 truncate text-sm text-stone-900">
+              <span className="min-w-0 truncate text-sm text-ink">
                 {file.name}
               </span>
               <button
                 type="button"
                 onClick={() => removeAt(index)}
-                className="shrink-0 rounded-md px-2 py-1 text-sm font-medium text-stone-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+                className="shrink-0 rounded-md px-2 py-1 text-sm font-medium text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 Remove
                 <span className="sr-only"> {file.name}</span>
@@ -248,12 +248,12 @@ export function PdfToGemini({
       <button
         type="submit"
         disabled={files.length === 0 || phase === "sending" || !videoReady}
-        className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400"
+        className="h-10 rounded-md bg-accent px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#efece7] disabled:text-[#57534e]"
       >
-        {phase === "sending" ? "Sending…" : "Send PDF"}
+        {phase === "sending" ? "Analyzing..." : "Analyze PDF"}
       </button>
       {uploadError ? (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-danger">
           {uploadError}
         </p>
       ) : null}
@@ -261,7 +261,7 @@ export function PdfToGemini({
         <p
           role={phase === "error" ? "alert" : "status"}
           className={`max-h-80 overflow-y-auto whitespace-pre-wrap text-sm ${
-            phase === "error" ? "text-red-700" : "text-stone-600"
+            phase === "error" ? "text-danger" : "text-muted"
           }`}
         >
           {status}

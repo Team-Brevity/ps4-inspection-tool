@@ -13,6 +13,7 @@ type AttachmentBoxProps = {
   emptyHint?: string;
   rejectText?: string;
   allowFile?: (file: File) => boolean;
+  progress?: number | null;
 };
 
 function isVideoFile(file: File): boolean {
@@ -33,6 +34,7 @@ export function AttachmentBox({
   emptyHint = "MP4, WebM, or MOV",
   rejectText = "Choose a video file.",
   allowFile = isVideoFile,
+  progress = null,
 }: AttachmentBoxProps) {
   const inputId = useId();
   const depth = useRef(0);
@@ -60,6 +62,13 @@ export function AttachmentBox({
     onFile?.(file);
   }
 
+  const ratio =
+    typeof progress === "number"
+      ? Math.min(1, Math.max(0, progress))
+      : null;
+  const filled = ratio === null && (Boolean(fileName) || fileCount > 0);
+  const tinted = dragOver || filled || ratio !== null;
+
   return (
     <div className="flex flex-col gap-2">
       <label
@@ -86,14 +95,25 @@ export function AttachmentBox({
           setDragOver(false);
           take(event.dataTransfer.files);
         }}
-        className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border px-6 py-8 text-center focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-emerald-800 ${
-          dragOver
-            ? "border-solid border-emerald-800 bg-emerald-50"
-            : fileName || fileCount > 0
-              ? "border-solid border-emerald-800 bg-emerald-50"
-              : "border-dashed border-stone-200 bg-white"
+        className={`relative flex min-h-40 cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-md border px-6 py-8 text-center transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:border-accent ${
+          dragOver || filled
+            ? "border-solid border-accent bg-accent-soft"
+            : ratio !== null
+              ? "border-solid border-accent bg-surface"
+              : "border-dashed border-line bg-surface"
         }`}
       >
+        {ratio !== null ? (
+          <span
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(ratio * 100)}
+            aria-label="Processing video"
+            className="fill-liquid"
+            style={{ width: `${ratio * 100}%` }}
+          />
+        ) : null}
         <input
           id={inputId}
           type="file"
@@ -105,12 +125,20 @@ export function AttachmentBox({
             event.target.value = "";
           }}
         />
-        <span className="max-w-full truncate text-base font-medium text-stone-900">
+        <span
+          className={`relative z-10 max-w-full truncate text-base font-medium ${
+            tinted ? "text-accent-ink" : "text-ink"
+          }`}
+        >
           {fileCount > 0
             ? `${fileCount} PDF${fileCount === 1 ? "" : "s"} attached`
             : (fileName ?? dropLabel)}
         </span>
-        <span className="text-sm text-stone-600">
+        <span
+          className={`relative z-10 text-sm ${
+            tinted ? "text-accent-ink" : "text-muted"
+          }`}
+        >
           {fileCount > 0
             ? "Click or drop to add"
             : fileName
@@ -119,7 +147,7 @@ export function AttachmentBox({
         </span>
       </label>
       {rejectMessage ? (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-danger">
           {rejectMessage}
         </p>
       ) : null}

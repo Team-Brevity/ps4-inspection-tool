@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { shownError } from "../readable-error";
 import {
   TransformComponent,
   TransformWrapper,
@@ -193,7 +194,7 @@ export function DrawingLayout({
         if (abort.signal.aborted || isCancel(caught)) {
           return;
         }
-        setPageError(caught instanceof Error ? caught.message : "Could not open this PDF.");
+        setPageError(shownError(caught, "Could not open this PDF."));
       }
     })();
     return () => abort.abort();
@@ -288,7 +289,7 @@ export function DrawingLayout({
         if (cancelled || isCancel(caught)) {
           return;
         }
-        const message = caught instanceof Error ? caught.message : "Could not open this PDF.";
+        const message = shownError(caught, "Could not open this PDF.");
         if (list.length === 1) {
           setPageError(message);
           return;
@@ -535,7 +536,7 @@ export function DrawingLayout({
         ...current,
         [key]: removeImage(current[key] ?? [], id),
       }));
-      setDropError(caught instanceof Error ? caught.message : "Could not capture this image.");
+      setDropError(shownError(caught, "Could not capture this image."));
     }
   }
 
@@ -601,7 +602,7 @@ export function DrawingLayout({
       if (!mounted.current) {
         return;
       }
-      setAddError(caught instanceof Error ? caught.message : "Could not add a page.");
+      setAddError(shownError(caught, "Could not add a page."));
     } finally {
       addingRef.current = false;
       if (mounted.current) {
@@ -685,7 +686,7 @@ export function DrawingLayout({
       );
     } catch (caught: unknown) {
       if (mounted.current) {
-        setExportError(caught instanceof Error ? caught.message : "Could not download this PDF.");
+        setExportError(shownError(caught, "Could not download this PDF."));
       }
     } finally {
       exportingRef.current = false;

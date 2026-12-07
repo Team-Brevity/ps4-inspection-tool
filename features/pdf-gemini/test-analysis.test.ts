@@ -25,7 +25,7 @@ describe("testAnalysisText", () => {
 });
 
 describe("opensAnalysisOnSend", () => {
-  it("opens analysis only after Send PDF when the mock is on", () => {
+  it("opens analysis only after Analyze PDF when the mock is on", () => {
     assert.equal(opensAnalysisOnSend("{\"UNIT A\":[]}", true), true);
     assert.equal(opensAnalysisOnSend("{\"UNIT A\":[]}", false), false);
     assert.equal(opensAnalysisOnSend(null, true), false);

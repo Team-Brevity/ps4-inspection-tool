@@ -24,16 +24,24 @@ export class VideoAudioProcessError extends Error {
   }
 }
 
-export async function processVideoAudio(file: Blob): Promise<AudioBuffer> {
+export async function processVideoAudio(
+  file: Blob,
+  onProgress?: (ratio: number) => void,
+): Promise<AudioBuffer> {
+  onProgress?.(0.06);
   const [bytes, wasmBinary] = await Promise.all([
     file.arrayBuffer(),
     loadRnnoiseWasm(),
   ]);
+  onProgress?.(0.16);
   const decoded = await decodeVideoAudio(bytes);
+  onProgress?.(0.3);
 
   for (const waitMs of READY_WAITS_MS) {
+    onProgress?.(0.36);
     const rendered = await renderCleanup(decoded, wasmBinary.slice(0), waitMs);
     if (!isSilentFailure(decoded, rendered)) {
+      onProgress?.(0.48);
       return rendered;
     }
   }

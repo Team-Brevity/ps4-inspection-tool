@@ -34,6 +34,20 @@ describe("mergePdfs", () => {
     assert.equal(doc.getPage(2).getWidth(), 400);
   });
 
+  it("concatenates every PDF in the list", async () => {
+    const parts = await Promise.all(
+      [100, 200, 300, 400, 500].map((width) => pdfWithWidths([width])),
+    );
+    const merged = await mergePdfs(parts);
+    const doc = await PDFDocument.load(merged);
+
+    assert.equal(doc.getPageCount(), 5);
+    assert.deepEqual(
+      doc.getPages().map((page) => page.getWidth()),
+      [100, 200, 300, 400, 500],
+    );
+  });
+
   it("throws when the list is empty", async () => {
     await assert.rejects(() => mergePdfs([]), /PDF/);
   });

@@ -1,13 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #1c1917;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --canvas: #f4f1ec;
+  --surface: #fffcf8;
+  --ink: #1c1917;
+  --muted: #44403c;
+  --line: #cfc8be;
+  --accent: #065f46;
+  --accent-soft: #e5f4ed;
+  --accent-ink: #064e3b;
+  --danger: #b91c1c;
+  --background: var(--canvas);
+  --foreground: var(--ink);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -16,6 +36,111 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), sans-serif;
+  caret-color: var(--accent);
+}
+
+::selection {
+  background: #c6e6d8;
+  color: var(--accent-ink);
+}
+
+html {
+  scrollbar-color: var(--line) transparent;
+}
+
+@layer base {
+  button:not(:disabled) {
+    transition:
+      transform 160ms var(--ease-out),
+      background-color 160ms var(--ease-out),
+      border-color 160ms var(--ease-out),
+      filter 160ms var(--ease-out);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.97);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover {
+      filter: brightness(1.05);
+    }
+  }
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.screen-enter {
+  animation: screen-in 220ms var(--ease-out);
+}
+
+.fill-liquid {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  border-radius: 0 16px 16px 0;
+  pointer-events: none;
+  background-color: #cfe8dc;
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--accent) 14%, white) 0%,
+    color-mix(in oklab, var(--accent) 26%, white) 82%,
+    color-mix(in oklab, var(--accent) 40%, white) 100%
+  );
+  box-shadow: inset -12px 0 16px rgb(255 255 255 / 0.4);
+  transition: width 320ms var(--ease-out);
+}
+
+.fill-liquid::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 22px;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55));
+  animation: meniscus 1.8s linear infinite;
+}
+
+@keyframes meniscus {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled),
+  button:not(:disabled):active {
+    transition: none;
+    transform: none;
+  }
+
+  .screen-enter {
+    animation: none;
+  }
+
+  .fill-liquid {
+    transition: none;
+  }
+
+  .fill-liquid::after {
+    animation: none;
+  }
 }
 
 @layer components {

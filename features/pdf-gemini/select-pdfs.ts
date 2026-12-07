@@ -1,4 +1,4 @@
-export const PDF_FILE_LIMIT = 3;
+export const PDF_FILE_LIMIT = 10;
 
 export type PdfAddError = "limit" | "type";
 

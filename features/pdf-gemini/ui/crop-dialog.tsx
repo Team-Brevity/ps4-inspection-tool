@@ -7,6 +7,7 @@ import {
   type ReactZoomPanPinchContentRef,
 } from "react-zoom-pan-pinch";
 import type { ImageGroup } from "../apply-crop";
+import { shownError } from "../readable-error";
 import type { Box } from "../parse-extraction";
 import {
   loadPdfDocument,
@@ -36,11 +37,15 @@ const ADD_GROUPS: { id: ImageGroup; label: string }[] = [
 ];
 
 const outline =
-  "h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400";
+  "h-10 rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#efece7] disabled:text-[#57534e]";
 const pressed =
-  "h-10 rounded-md border border-stone-900 bg-stone-900 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400";
+  "h-10 rounded-md border border-accent bg-accent-soft px-4 text-sm font-medium text-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#efece7] disabled:text-[#57534e]";
 const primary =
-  "h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400";
+  "h-10 rounded-md bg-accent px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#efece7] disabled:text-[#57534e]";
+const toolIdle =
+  "grid size-10 place-items-center rounded-md border border-transparent text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:text-[#57534e]";
+const toolOn =
+  "grid size-10 place-items-center rounded-md border border-accent bg-accent-soft text-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#efece7] disabled:text-[#57534e]";
 
 export function CropDialog({
   sources,
@@ -70,9 +75,14 @@ export function CropDialog({
   const frameBoxRef = useRef<Box | null>(initial.box);
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const pendingRef = useRef(false);
+  const docRef = useRef<Awaited<ReturnType<typeof loadPdfDocument>> | null>(null);
+  const pageTaskRef = useRef<{ cancel: () => void } | null>(null);
+  const activeThumbRef = useRef<HTMLButtonElement>(null);
   const [sourceIndex, setSourceIndex] = useState(initial.sourceIndex);
   const [page, setPage] = useState(initial.page);
   const [numPages, setNumPages] = useState<number | null>(null);
+  const [thumbs, setThumbs] = useState<Array<string | null>>([]);
+  const [viewerEpoch, setViewerEpoch] = useState(0);
   const [box, setBox] = useState<Box | null>(initial.box);
   const [tool, setTool] = useState<"move" | "snip">("snip");
   const [group, setGroup] = useState<ImageGroup>("drawings");
@@ -135,22 +145,12 @@ export function CropDialog({
   }, []);
 
   useEffect(() => {
-    if (!sourceData) {
+    const doc = docRef.current;
+    if (!sourceData || !doc) {
       return;
     }
-    const bytes = sourceData;
     let cancelled = false;
-    let task: { cancel: () => void } | null = null;
-    let doc: Awaited<ReturnType<typeof loadPdfDocument>> | null = null;
     let frameId = 0;
-
-    async function closeDoc() {
-      const current = doc;
-      doc = null;
-      if (current) {
-        await current.cleanup();
-      }
-    }
 
     function fitFrame() {
       const fittedFrame = frameRef.current;
@@ -163,7 +163,10 @@ export function CropDialog({
         return;
       }
       const transform = fitBoxTransform(
-        { width: fittedFrame.clientWidth, height: fittedFrame.clientHeight },
+        {
+          width: fittedFrame.clientWidth,
+          height: Math.max(1, fittedFrame.clientHeight - 64),
+        },
         { width: canvas.clientWidth, height: canvas.clientHeight },
         frameBoxRef.current ?? [0, 0, 1000, 1000],
         { minScale: SNIP_MIN_SCALE, maxScale: SNIP_MAX_SCALE },
@@ -176,6 +179,7 @@ export function CropDialog({
       );
     }
 
+    setPageReady(false);
     void (async () => {
       try {
         if (!frameRef.current || frameRef.current.clientWidth < 1) {
@@ -186,13 +190,7 @@ export function CropDialog({
         if (cancelled) {
           return;
         }
-        doc = await loadPdfDocument(bytes);
-        if (cancelled) {
-          await closeDoc();
-          return;
-        }
         const pageCount = doc.numPages;
-        setNumPages(pageCount);
         if (pageCount < 1) {
           setPageError("Could not open this PDF.");
           return;
@@ -207,7 +205,6 @@ export function CropDialog({
         const canvas = canvasRef.current;
         const frame = frameRef.current;
         if (!canvas || !frame || cancelled) {
-          await closeDoc();
           return;
         }
         const base = pdfPage.getViewport({ scale: 1 });
@@ -222,7 +219,7 @@ export function CropDialog({
         canvas.style.width = `${cssWidth}px`;
         canvas.style.height = `${cssHeight}px`;
         const renderTask = pdfPage.render({ canvas, viewport });
-        task = renderTask;
+        pageTaskRef.current = renderTask;
         await renderTask.promise;
         if (cancelled) {
           return;
@@ -234,24 +231,141 @@ export function CropDialog({
           }
         });
         setPageReady(true);
-        await closeDoc();
       } catch (caught: unknown) {
         if (cancelled || isCancel(caught)) {
           return;
         }
-        setPageError(
-          caught instanceof Error ? caught.message : "Could not open this PDF.",
-        );
+        setPageError(shownError(caught, "Could not open this PDF."));
       }
     })();
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(frameId);
-      task?.cancel();
-      void closeDoc();
+      pageTaskRef.current?.cancel();
+      pageTaskRef.current = null;
     };
-  }, [sourceData, page]);
+  }, [sourceData, viewerEpoch, page]);
+
+  useEffect(() => {
+    if (!sourceData) {
+      return;
+    }
+    const bytes = sourceData;
+    let cancelled = false;
+    let doc: Awaited<ReturnType<typeof loadPdfDocument>> | null = null;
+
+    void (async () => {
+      try {
+        doc = await loadPdfDocument(bytes);
+        if (cancelled) {
+          await doc.cleanup();
+          return;
+        }
+        const pageCount = doc.numPages;
+        docRef.current = doc;
+        setNumPages(pageCount);
+        setViewerEpoch((current) => current + 1);
+      } catch (caught: unknown) {
+        if (cancelled || isCancel(caught)) {
+          return;
+        }
+        setPageError(shownError(caught, "Could not open this PDF."));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      pageTaskRef.current?.cancel();
+      pageTaskRef.current = null;
+      docRef.current = null;
+      const closing = doc;
+      doc = null;
+      void closing?.cleanup();
+    };
+  }, [sourceData]);
+
+  useEffect(() => {
+    if (!sourceData) {
+      return;
+    }
+    const bytes = sourceData;
+    let cancelled = false;
+    let task: { cancel: () => void } | null = null;
+    let doc: Awaited<ReturnType<typeof loadPdfDocument>> | null = null;
+    setThumbs([]);
+
+    void (async () => {
+      try {
+        doc = await loadPdfDocument(bytes);
+        if (cancelled) {
+          await doc.cleanup();
+          return;
+        }
+        const pageCount = doc.numPages;
+        const pdfjs = await import("pdfjs-dist");
+        for (let number = 1; number <= pageCount; number += 1) {
+          if (cancelled) {
+            return;
+          }
+          try {
+            const pdfPage = await doc.getPage(number);
+            if (cancelled) {
+              return;
+            }
+            const base = pdfPage.getViewport({ scale: 1 });
+            const ratio = Math.min(2, window.devicePixelRatio || 1);
+            const viewport = pdfPage.getViewport({
+              scale: (96 / base.width) * ratio,
+            });
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(viewport.width));
+            canvas.height = Math.max(1, Math.round(viewport.height));
+            const renderTask = pdfPage.render({
+              canvas,
+              viewport,
+              annotationMode: pdfjs.AnnotationMode.DISABLE,
+            });
+            task = renderTask;
+            await renderTask.promise;
+            task = null;
+            if (cancelled) {
+              return;
+            }
+            const url = canvas.toDataURL("image/jpeg", 0.72);
+            setThumbs((current) => {
+              const next =
+                current.length === pageCount
+                  ? current.slice()
+                  : Array.from({ length: pageCount }, () => null);
+              next[number - 1] = url;
+              return next;
+            });
+          } catch (caught: unknown) {
+            if (cancelled || isCancel(caught)) {
+              return;
+            }
+          }
+        }
+      } catch (caught: unknown) {
+        if (cancelled || isCancel(caught)) {
+          return;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      task?.cancel();
+      const closing = doc;
+      doc = null;
+      void closing?.cleanup();
+    };
+  }, [sourceData]);
+
+  useEffect(() => {
+    activeThumbRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [page, numPages]);
 
   function selectSource(index: number) {
     if (index === sourceIndex) {
@@ -261,6 +375,8 @@ export function CropDialog({
     setBox(null);
     setPageReady(false);
     setPageError(null);
+    setThumbs([]);
+    setNumPages(null);
     setPage(1);
     setSourceIndex(index);
   }
@@ -345,14 +461,13 @@ export function CropDialog({
     } catch (caught: unknown) {
       pendingRef.current = false;
       setPending(false);
-      setError(
-        caught instanceof Error ? caught.message : "Could not capture this page.",
-      );
+      setError(shownError(caught, "Could not capture this page."));
     }
   }
 
   const title = mode === "add" ? "Add component" : "Adjust image";
   const showComponents = linksDetails || (mode === "add" && group === "details");
+  const showInspector = mode === "add" || showComponents;
 
   function toggleComponent(item: string) {
     setSelected((current) =>
@@ -366,7 +481,7 @@ export function CropDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="m-auto flex h-[min(100vh-2rem,52rem)] w-[min(100vw-2rem,64rem)] max-w-none flex-col gap-4 overflow-hidden rounded-md border border-stone-200 bg-white p-4 text-stone-900 backdrop:bg-stone-900/40"
+      className="m-auto flex h-[min(100vh-2rem,52rem)] w-[min(100vw-2rem,80rem)] max-w-none flex-col gap-4 overflow-hidden rounded-md border border-line bg-surface p-4 text-ink shadow-[0_1px_2px_rgb(28_25_23/0.06),0_14px_32px_-20px_rgb(28_25_23/0.28)] backdrop:bg-ink/40"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -379,94 +494,38 @@ export function CropDialog({
           void confirm();
         }}
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h2 id={titleId} className="text-lg font-semibold tracking-tight">
-              {title}
-            </h2>
-            <p className="text-sm text-stone-600">
-              Snip draws a box. Move pans and zooms.
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight">
+            {title}
+          </h2>
+          {numPages !== null ? (
+            <p className="shrink-0 text-sm text-muted">
+              Page {page} of {numPages}
             </p>
-          </div>
-          <p className="shrink-0 text-sm text-stone-600">
-            {numPages === null ? "Page" : `Page ${page} of ${numPages}`}
-          </p>
+          ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {sources.length > 1 ? (
-            <div role="group" aria-label="Attached PDFs" className="flex flex-wrap gap-2">
-              {sources.map((item, index) => (
-                <button
-                  key={`${item.name}-${index}`}
-                  type="button"
-                  aria-pressed={index === sourceIndex}
-                  disabled={pending}
-                  onClick={() => selectSource(index)}
-                  className={`${index === sourceIndex ? pressed : outline} max-w-56 truncate`}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="max-w-xs truncate text-sm text-stone-700">
-              {source?.name}
-            </p>
-          )}
-          <button
-            type="button"
-            className={outline}
-            disabled={pending || page <= 1}
-            onClick={() => showPage(page - 1)}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            className={outline}
-            disabled={pending || numPages === null || page >= numPages}
-            onClick={() => showPage(page + 1)}
-          >
-            Next
-          </button>
-          <div role="group" aria-label="Pointer tool" className="flex gap-2">
-            <button
-              type="button"
-              aria-pressed={tool === "move"}
-              className={tool === "move" ? pressed : outline}
-              onClick={() => setTool("move")}
-            >
-              Move
-            </button>
-            <button
-              type="button"
-              aria-pressed={tool === "snip"}
-              className={tool === "snip" ? pressed : outline}
-              onClick={() => setTool("snip")}
-            >
-              Snip
-            </button>
-          </div>
-        </div>
-        {mode === "add" ? (
-          <div role="group" aria-label="Add to" className="flex flex-wrap gap-2">
-            {ADD_GROUPS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={group === item.id}
-                disabled={pending}
-                onClick={() => setGroup(item.id)}
-                className={group === item.id ? pressed : outline}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <div className="flex min-h-0 flex-1 flex-col gap-4 min-[840px]:flex-row">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+            {sources.length > 1 ? (
+              <div role="group" aria-label="Attached PDFs" className="flex flex-wrap gap-2">
+                {sources.map((item, index) => (
+                  <button
+                    key={`${item.name}-${index}`}
+                    type="button"
+                    aria-pressed={index === sourceIndex}
+                    disabled={pending}
+                    onClick={() => selectSource(index)}
+                    className={index === sourceIndex ? pressed : outline}
+                  >
+                    PDF {index + 1}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div className="flex min-h-0 flex-1 gap-2">
         <div
           ref={frameRef}
-          className="relative min-h-48 flex-1 overflow-hidden rounded-md border border-stone-200 bg-stone-100"
+          className="relative min-h-48 min-w-0 flex-1 overflow-hidden rounded-md border border-line bg-canvas"
         >
           <TransformWrapper
             ref={transformRef}
@@ -518,54 +577,144 @@ export function CropDialog({
           {!pageReady ? (
             <p
               role={pageError ? "alert" : "status"}
-              className="absolute inset-0 flex items-center justify-center bg-stone-100 px-4 text-center text-sm text-stone-600"
+              className="absolute inset-0 z-0 flex items-center justify-center bg-canvas px-4 text-center text-sm text-muted"
             >
               {pageError ?? "Loading page."}
             </p>
           ) : null}
-        </div>
-        {showComponents ? (
-          <fieldset className="flex min-h-0 flex-col gap-2" disabled={pending}>
-            <legend className="text-sm font-medium text-stone-800">
-              Related components
-            </legend>
-            {componentChoices.length === 0 ? (
-              <p className="text-sm text-stone-600">None.</p>
-            ) : (
-              <div className="flex max-h-36 flex-col gap-1 overflow-y-auto">
-                {componentChoices.map((item) => (
-                  <label
-                    key={item}
-                    className="flex min-h-10 items-center gap-2 text-sm text-stone-900"
-                  >
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-emerald-800"
-                      checked={selected.includes(item)}
-                      onChange={() => toggleComponent(item)}
-                    />
-                    {item}
-                  </label>
-                ))}
-              </div>
-            )}
-          </fieldset>
-        ) : null}
-        {mode === "add" && group === "drawings" ? (
-          <div className="flex flex-col gap-1">
-            <label htmlFor={nameId} className="text-sm font-medium text-stone-800">
-              Name
-            </label>
-            <input
-              id={nameId}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className="h-10 rounded-md border border-stone-300 bg-white px-3 text-sm text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
-            />
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
+            <div
+              role="group"
+              aria-label="Pointer tool"
+              className="pointer-events-auto flex gap-1 rounded-md border border-line bg-surface/90 p-1 shadow-[0_1px_2px_rgb(28_25_23/0.06)] backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-surface [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none"
+            >
+              <button
+                type="button"
+                aria-pressed={tool === "move"}
+                aria-label="Move"
+                title="Move"
+                disabled={pending}
+                className={tool === "move" ? toolOn : toolIdle}
+                onClick={() => setTool("move")}
+              >
+                <MoveIcon />
+              </button>
+              <button
+                type="button"
+                aria-pressed={tool === "snip"}
+                aria-label="Snip"
+                title="Snip"
+                disabled={pending}
+                className={tool === "snip" ? toolOn : toolIdle}
+                onClick={() => setTool("snip")}
+              >
+                <SnipIcon />
+              </button>
+            </div>
           </div>
-        ) : null}
+        </div>
+        <nav
+          aria-label="Pages"
+          className="flex min-h-0 w-[4.75rem] shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain"
+        >
+          {numPages === null ? (
+            <p className="text-xs text-muted">Loading pages.</p>
+          ) : (
+            Array.from({ length: numPages }, (_, index) => {
+              const url = thumbs[index] ?? null;
+              const number = index + 1;
+              const current = number === page;
+              return (
+                <button
+                  key={number}
+                  ref={current ? activeThumbRef : undefined}
+                  type="button"
+                  aria-current={current ? "page" : undefined}
+                  aria-label={`Page ${number}`}
+                  disabled={pending}
+                  onClick={() => showPage(number)}
+                  className={`flex shrink-0 flex-col items-center gap-1 rounded-md border p-1 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                    current
+                      ? "border-accent bg-accent-soft text-accent-ink"
+                      : "border-line bg-surface text-muted"
+                  }`}
+                >
+                  <span className="block aspect-[3/4] w-full overflow-hidden rounded-sm bg-canvas">
+                    {url ? (
+                      <img src={url} alt="" className="h-full w-full object-contain" />
+                    ) : null}
+                  </span>
+                  {number}
+                </button>
+              );
+            })
+          )}
+        </nav>
+            </div>
+          </div>
+          {showInspector ? (
+            <aside className="flex min-h-0 w-full shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain max-[839px]:max-h-52 min-[840px]:w-64">
+              {mode === "add" ? (
+                <div role="group" aria-label="Add to" className="flex flex-col gap-2">
+                  {ADD_GROUPS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={group === item.id}
+                      disabled={pending}
+                      onClick={() => setGroup(item.id)}
+                      className={`${group === item.id ? pressed : outline} w-full text-left`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {mode === "add" && group === "drawings" ? (
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={nameId} className="text-sm font-medium text-ink">
+                    Name
+                  </label>
+                  <input
+                    id={nameId}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    className="h-10 rounded-md border border-line bg-surface px-3 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  />
+                </div>
+              ) : null}
+              {showComponents ? (
+                <fieldset className="flex min-h-0 flex-col gap-2" disabled={pending}>
+                  <legend className="text-sm font-medium text-ink">
+                    Related components
+                  </legend>
+                  {componentChoices.length === 0 ? (
+                    <p className="text-sm text-muted">None.</p>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {componentChoices.map((item) => (
+                        <label
+                          key={item}
+                          className="flex min-h-10 items-start gap-2 py-2 text-sm text-ink"
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 size-4 shrink-0 accent-accent"
+                            checked={selected.includes(item)}
+                            onChange={() => toggleComponent(item)}
+                          />
+                          <span className="min-w-0 break-words">{item}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </fieldset>
+              ) : null}
+            </aside>
+          ) : null}
+        </div>
         {error ? (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         ) : null}
@@ -588,4 +737,42 @@ export function CropDialog({
 
 function isCancel(caught: unknown): boolean {
   return caught instanceof Error && /cancel/i.test(caught.name);
+}
+
+function MoveIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
+      <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
+      <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
+      <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+    </svg>
+  );
+}
+
+function SnipIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+      <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+    </svg>
+  );
 }

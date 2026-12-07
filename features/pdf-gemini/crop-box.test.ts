@@ -59,7 +59,7 @@ describe("cropBox", () => {
   });
 
   it("pads each edge by BOX_PAD and clamps to the page", () => {
-    assert.equal(BOX_PAD, 30);
+    assert.equal(BOX_PAD, 20);
     const inset = cropBox([10, 10, 100, 100], viewport);
     const full = cropBox([0, 0, 1000, 1000], viewport);
 

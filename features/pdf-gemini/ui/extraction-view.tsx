@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { applyCrop, removeImage, type ImageGroup } from "../apply-crop";
 import { detailCaption, detailComponentChoices } from "../detail-links";
 import type { Box } from "../parse-extraction";
@@ -19,6 +19,13 @@ const CropDialog = dynamic(
   () => import("./crop-dialog").then((mod) => mod.CropDialog),
   { ssr: false },
 );
+
+const outline =
+  "h-10 rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const primary =
+  "h-10 rounded-md bg-accent px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const rowAction =
+  "min-h-10 rounded-md px-2 text-sm font-medium text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 type ShownImage = CapturedImage & { url: string };
 
@@ -49,7 +56,6 @@ export function ExtractionView({
   onFinalise: () => void;
 }) {
   const backRef = useRef<HTMLButtonElement>(null);
-  const headingId = useId();
   const [target, setTarget] = useState<CropTarget | null>(null);
   const images = useMemo(
     () => ({
@@ -121,38 +127,26 @@ export function ExtractionView({
   }
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-8">
-      <div className="flex items-center justify-between gap-4">
-        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
-          Extraction
-        </h2>
-        <div className="flex gap-2">
+    <section aria-label="Drawings" className="screen-enter flex flex-col gap-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button ref={backRef} type="button" onClick={onBack} className={outline}>
+          Back
+        </button>
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setTarget({ mode: "add" })}
-            className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+            className={outline}
           >
             Add Component
           </button>
-          <button
-            type="button"
-            onClick={onFinalise}
-            className="h-10 rounded-md bg-emerald-800 px-4 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
-          >
+          <button type="button" onClick={onFinalise} className={primary}>
             Finalise
-          </button>
-          <button
-            ref={backRef}
-            type="button"
-            onClick={onBack}
-            className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
-          >
-            Back
           </button>
         </div>
       </div>
       {captured.notes.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-sm text-stone-600">
+        <ul className="flex flex-col gap-1 text-sm text-muted">
           {captured.notes.map((note, index) => (
             <li key={`${note}-${index}`}>{note}</li>
           ))}
@@ -256,28 +250,28 @@ function ImageGroup({
 }) {
   return (
     <section className="flex flex-col gap-4">
-      <h3 className="text-base font-semibold text-stone-900">{title}</h3>
+      <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>
       {items.length === 0 ? (
-        <p className="text-sm text-stone-600">None.</p>
+        <p className="text-sm text-muted">None.</p>
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul className="flex flex-col gap-6">
           {items.map((item, index) => {
             const caption = withFile(sources, item, label(item));
             return (
               <li key={item.url} className="flex flex-col gap-2">
-                <p className="text-sm font-medium text-stone-800">{caption}</p>
+                <p className="text-sm font-medium text-ink">{caption}</p>
                 {/* Blob URLs cannot go through the image optimizer. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={item.url}
                   alt={caption}
-                  className="max-w-full rounded-md border border-stone-200 bg-white"
+                  className="max-w-full rounded-md border border-line bg-surface"
                 />
-                <div className="flex gap-2">
+                <div className="flex gap-1">
                   <button
                     type="button"
                     onClick={() => onAdjust(index)}
-                    className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+                    className={rowAction}
                   >
                     Adjust image
                     <span className="sr-only"> {caption}</span>
@@ -285,7 +279,7 @@ function ImageGroup({
                   <button
                     type="button"
                     onClick={() => onDelete(index)}
-                    className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+                    className={rowAction}
                   >
                     Delete
                     <span className="sr-only"> {caption}</span>

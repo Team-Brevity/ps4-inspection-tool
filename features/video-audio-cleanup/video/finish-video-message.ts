@@ -17,4 +17,12 @@ export type FinishVideoFailure = {
   error: string;
 };
 
-export type FinishVideoResponse = FinishVideoSuccess | FinishVideoFailure;
+export type FinishVideoProgress = {
+  ok: "progress";
+  ratio: number;
+};
+
+export type FinishVideoResponse =
+  | FinishVideoSuccess
+  | FinishVideoFailure
+  | FinishVideoProgress;

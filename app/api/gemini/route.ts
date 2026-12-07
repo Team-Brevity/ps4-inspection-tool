@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { geminiErrorText, geminiHttpStatus } from "@/features/pdf-gemini/gemini-backoff";
 import { GeminiRequestError } from "@/features/pdf-gemini/gemini-config";
 import { PDF_BYTE_LIMIT, pdfUploadError } from "@/features/pdf-gemini/pdf-upload";
 import { sendPdfToGemini } from "@/features/pdf-gemini/send-pdf";
@@ -38,13 +39,10 @@ export async function POST(request: Request) {
     const text = await sendPdfToGemini(bytes, await readSystemPrompt());
     return Response.json({ text });
   } catch (caught) {
-    if (caught instanceof GeminiRequestError) {
-      const status = caught.status >= 400 && caught.status <= 599 ? caught.status : 502;
-      return Response.json({ error: caught.message }, { status });
-    }
+    const accessKey = process.env.GEMINI_API_KEY?.trim() ?? "";
     return Response.json(
-      { error: "Could not send this PDF to Gemini." },
-      { status: 502 },
+      { error: geminiErrorText(caught, "Could not send this PDF", accessKey) },
+      { status: geminiHttpStatus(caught) },
     );
   }
 }

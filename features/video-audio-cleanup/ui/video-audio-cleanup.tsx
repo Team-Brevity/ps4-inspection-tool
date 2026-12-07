@@ -6,6 +6,7 @@ import {
   FinishVideoAborted,
   finishVideo,
 } from "../video/finish-video";
+import { shownError } from "@/features/pdf-gemini/readable-error";
 import { videoIdentity } from "@/features/pdf-gemini/video-upload";
 import { AttachmentBox } from "./attachment-box";
 import { ProcessedView } from "./processed-view";
@@ -33,8 +34,7 @@ export function VideoAudioCleanup({ onReady, onVideo }: VideoAudioCleanupProps) 
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [processedUrl, setProcessedUrl] = useState<string | null>(null);
-  const [isBlurry, setIsBlurry] = useState<boolean | null>(null);
-  const [variance, setVariance] = useState<number | null>(null);
+  const [progress, setProgress] = useState(0);
   const jobRef = useRef(0);
   const stopRef = useRef<(() => void) | null>(null);
   const urlRef = useRef<string | null>(null);
@@ -70,17 +70,25 @@ export function VideoAudioCleanup({ onReady, onVideo }: VideoAudioCleanupProps) 
 
     setFileName(file.name);
     setProcessedUrl(null);
-    setIsBlurry(null);
-    setVariance(null);
     setError(null);
+    setProgress(0.02);
     setPhase("processing");
 
-    void processVideoAudio(file)
+    const bump = (ratio: number) => {
+      if (job !== jobRef.current) {
+        return;
+      }
+      setProgress((current) => Math.max(current, ratio));
+    };
+
+    void processVideoAudio(file, bump)
       .then((buffer) => {
         if (job !== jobRef.current) {
           return null;
         }
-        const task = finishVideo(file, buffer);
+        const task = finishVideo(file, buffer, (ratio) => {
+          bump(0.48 + Math.min(1, Math.max(0, ratio)) * 0.52);
+        });
         stopRef.current = task.stop;
         return task.done;
       })
@@ -91,8 +99,7 @@ export function VideoAudioCleanup({ onReady, onVideo }: VideoAudioCleanupProps) 
         const url = URL.createObjectURL(result.blob);
         urlRef.current = url;
         setProcessedUrl(url);
-        setIsBlurry(result.isBlurry);
-        setVariance(result.variance);
+        setProgress(1);
         onVideoRef.current({
           status: "ready",
           id,
@@ -107,28 +114,20 @@ export function VideoAudioCleanup({ onReady, onVideo }: VideoAudioCleanupProps) 
           return;
         }
         setProcessedUrl(null);
-        setIsBlurry(null);
-        setVariance(null);
         setPhase("error");
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Could not process this video.",
-        );
+        setError(shownError(caught, "Could not process this video."));
       });
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <AttachmentBox fileName={fileName} onFile={onFile} />
-      <ProcessStatus phase={phase} fileName={fileName} error={error} />
-      {processedUrl && isBlurry !== null && variance !== null ? (
-        <ProcessedView
-          url={processedUrl}
-          isBlurry={isBlurry}
-          variance={variance}
-        />
-      ) : null}
+      <AttachmentBox
+        fileName={fileName}
+        onFile={onFile}
+        progress={phase === "processing" ? progress : null}
+      />
+      <ProcessStatus phase={phase} error={error} />
+      {processedUrl ? <ProcessedView url={processedUrl} /> : null}
     </div>
   );
 }

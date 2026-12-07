@@ -1,4 +1,6 @@
+import { geminiErrorText, geminiHttpStatus } from "@/features/pdf-gemini/gemini-backoff";
 import { GeminiRequestError, readGeminiAccess } from "@/features/pdf-gemini/gemini-config";
+import { readableError } from "@/features/pdf-gemini/readable-error";
 import { geminiFileName } from "@/features/pdf-gemini/gemini-file-name";
 import { createGenAI } from "@/features/pdf-gemini/gemini-client";
 
@@ -60,7 +62,9 @@ export async function GET(request: Request) {
     const file = await ai.files.get({ name });
     return Response.json({
       state: file.state ?? "STATE_UNSPECIFIED",
-      error: file.error?.message ?? null,
+      error: file.error?.message
+        ? readableError(file.error.message, "The video failed to process.")
+        : null,
     });
   } catch (caught) {
     return geminiFailure(caught, "Could not check this video.");
@@ -83,12 +87,9 @@ export async function DELETE(request: Request) {
 }
 
 function geminiFailure(caught: unknown, fallback: string) {
-  if (caught instanceof GeminiRequestError) {
-    const status = caught.status >= 400 && caught.status <= 599 ? caught.status : 502;
-    return Response.json({ error: caught.message }, { status });
-  }
   const accessKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-  const message = caught instanceof Error ? caught.message : fallback;
-  const redacted = accessKey ? message.split(accessKey).join("[redacted]") : message;
-  return Response.json({ error: redacted.slice(0, 400) || fallback }, { status: 502 });
+  return Response.json(
+    { error: geminiErrorText(caught, fallback, accessKey) },
+    { status: geminiHttpStatus(caught) },
+  );
 }

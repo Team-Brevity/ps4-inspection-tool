@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addPdfFiles, attachmentsChanged, removePdfFile } from "./select-pdfs";
+import {
+  addPdfFiles,
+  attachmentsChanged,
+  PDF_FILE_LIMIT,
+  removePdfFile,
+} from "./select-pdfs";
 
 type Named = { name: string };
 
@@ -33,22 +38,21 @@ describe("addPdfFiles", () => {
     );
   });
 
-  it("rejects a 4th file and leaves the first three in place", () => {
-    const full = addPdfFiles([], [a, b, c], isPdf);
+  it("rejects a file past the limit and leaves the accepted files in place", () => {
+    const accepted = Array.from({ length: PDF_FILE_LIMIT }, (_, index) => ({
+      name: `file-${index}.pdf`,
+    }));
+    const full = addPdfFiles([], accepted, isPdf);
     const extra = addPdfFiles(full.files, [d], isPdf);
 
+    assert.equal(PDF_FILE_LIMIT, 10);
     assert.equal(extra.error, "limit");
-    assert.deepEqual(
-      extra.files.map((file) => file.name),
-      ["a.pdf", "b.pdf", "c.pdf"],
-    );
+    assert.deepEqual(extra.files, full.files);
 
-    const batch = addPdfFiles([], [a, b, c, d], isPdf);
+    const batch = addPdfFiles([], [...accepted, d], isPdf);
     assert.equal(batch.error, "limit");
-    assert.deepEqual(
-      batch.files.map((file) => file.name),
-      ["a.pdf", "b.pdf", "c.pdf"],
-    );
+    assert.equal(batch.files.length, PDF_FILE_LIMIT);
+    assert.equal(batch.files.at(-1)?.name, `file-${PDF_FILE_LIMIT - 1}.pdf`);
   });
 
   it("rejects a non-PDF and leaves the list unchanged", () => {
@@ -85,7 +89,9 @@ describe("attachmentsChanged", () => {
   });
 
   it("is false when a rejected add copies the same file objects", () => {
-    const current = [a, b, c];
+    const current = Array.from({ length: PDF_FILE_LIMIT }, (_, index) => ({
+      name: `kept-${index}.pdf`,
+    }));
     const rejected = addPdfFiles(current, [d], isPdf);
     assert.equal(attachmentsChanged(current, rejected.files), false);
   });

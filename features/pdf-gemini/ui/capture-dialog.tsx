@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
+import { shownError } from "../readable-error";
 
 const actionClass =
   "h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800";
@@ -102,7 +103,7 @@ export function CaptureDialog(props: CaptureDialogProps) {
       }
     } catch (caught: unknown) {
       if (live.current) {
-        setError(caught instanceof Error ? caught.message : "Could not read this frame.");
+        setError(shownError(caught, "Could not read this frame."));
       }
     } finally {
       if (live.current) {

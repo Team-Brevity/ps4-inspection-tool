@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { buildAnalyseForm } from "../analyse-request";
+import { shownError } from "../readable-error";
 import { captureForComponent } from "../component-remake";
 import type { CapturedExtraction } from "../render-extraction";
 import type { VideoUploadRef } from "../video-upload";
@@ -77,7 +78,10 @@ export function AnalysisView({
           if (!response.ok) {
             setPhase({
               kind: "error",
-              message: stringField(record, "error") ?? "Could not check this video.",
+              message: shownError(
+                stringField(record, "error"),
+                "Could not check this video.",
+              ),
             });
             return;
           }
@@ -89,7 +93,10 @@ export function AnalysisView({
           if (state === "FAILED") {
             setPhase({
               kind: "error",
-              message: stringField(record, "error") ?? "The video failed to process.",
+              message: shownError(
+                stringField(record, "error"),
+                "The video failed to process.",
+              ),
             });
             return;
           }
@@ -101,7 +108,7 @@ export function AnalysisView({
         }
         setPhase({
           kind: "error",
-          message: caught instanceof Error ? caught.message : "Could not check this video.",
+          message: shownError(caught, "Could not check this video."),
         });
       }
     })();
@@ -129,7 +136,7 @@ export function AnalysisView({
         }
         setPhase({
           kind: "error",
-          message: caught instanceof Error ? caught.message : "Could not analyse this video.",
+          message: shownError(caught, "Could not analyse this video."),
         });
       }
     })();
@@ -161,7 +168,7 @@ export function AnalysisView({
   const waiting = phase.kind === "uploading" || phase.kind === "active";
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-6">
+    <section aria-labelledby={headingId} className="screen-enter flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">
         <h2 id={headingId} className="text-lg font-semibold tracking-tight">
           Analysis
@@ -240,7 +247,9 @@ async function postAnalysis(body: FormData, signal: AbortSignal): Promise<string
   const record = asRecord(payload);
   const text = stringField(record, "text");
   if (!response.ok || !text) {
-    throw new Error(stringField(record, "error") ?? "Could not analyse this video.");
+    throw new Error(
+      shownError(stringField(record, "error"), "Could not analyse this video."),
+    );
   }
   return text;
 }

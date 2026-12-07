@@ -3,6 +3,7 @@
 import { type DragEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { replaceComponentAnalysis } from "../component-remake";
+import { shownError } from "../readable-error";
 import { detailCaption } from "../detail-links";
 import { openFrameCapture } from "../frame-capture";
 import { cycleIndex, dragStep, formatFrameTime } from "../frame-cycle";
@@ -235,7 +236,7 @@ export function AnalysisFindings({
       }
       setRemakeError({
         id: component.id,
-        message: caught instanceof Error ? caught.message : "Could not analyse this component.",
+        message: shownError(caught, "Could not analyse this component."),
       });
     } finally {
       setRemakingId((current) => (current === component.id ? null : current));
@@ -629,7 +630,7 @@ function ReasonFrame({
       },
       (caught: unknown) => {
         if (!cancelled) {
-          setError(caught instanceof Error ? caught.message : "Could not read this frame.");
+          setError(shownError(caught, "Could not read this frame."));
         }
       },
     );
@@ -651,9 +652,7 @@ function ReasonFrame({
       },
       (caught: unknown) => {
         if (!cancelled) {
-          setAroundError(
-            caught instanceof Error ? caught.message : "Could not read this frame.",
-          );
+          setAroundError(shownError(caught, "Could not read this frame."));
         }
       },
     );

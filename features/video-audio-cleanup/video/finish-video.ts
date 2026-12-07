@@ -19,6 +19,7 @@ export class FinishVideoAborted extends Error {
 export function finishVideo(
   file: Blob,
   audio: AudioBuffer,
+  onProgress?: (ratio: number) => void,
 ): { done: Promise<FinishedVideo>; stop: () => void } {
   const worker = new Worker(
     new URL("./finish-video.worker.ts", import.meta.url),
@@ -31,13 +32,19 @@ export function finishVideo(
     rejectDone = reject;
 
     worker.onmessage = (event: MessageEvent<FinishVideoResponse>) => {
+      const message = event.data;
+      if (message.ok === "progress") {
+        if (!settled) {
+          onProgress?.(message.ratio);
+        }
+        return;
+      }
       if (settled) {
         return;
       }
       settled = true;
       worker.terminate();
 
-      const message = event.data;
       if (!message.ok) {
         reject(new Error(message.error));
         return;

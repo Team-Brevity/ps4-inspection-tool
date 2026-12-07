@@ -19,6 +19,7 @@ import {
 } from "./blur-meter";
 import type {
   FinishVideoFailure,
+  FinishVideoProgress,
   FinishVideoRequest,
   FinishVideoSuccess,
 } from "./finish-video-message";
@@ -26,7 +27,7 @@ import type {
 type WorkerScope = {
   onmessage: ((event: MessageEvent<FinishVideoRequest>) => void) | null;
   postMessage(message: FinishVideoSuccess, transfer: Transferable[]): void;
-  postMessage(message: FinishVideoFailure): void;
+  postMessage(message: FinishVideoFailure | FinishVideoProgress): void;
 };
 
 const NO_PICTURE = "This video has no picture.";
@@ -56,9 +57,26 @@ async function run(request: FinishVideoRequest): Promise<FinishVideoSuccess> {
     throw new Error("Processed audio was empty.");
   }
 
+  let blurRatio = 0;
+  let muxRatio = 0;
+  const report = (part: "blur" | "mux", ratio: number) => {
+    if (part === "blur") {
+      blurRatio = ratio;
+    } else {
+      muxRatio = ratio;
+    }
+    const message: FinishVideoProgress = {
+      ok: "progress",
+      ratio: Math.min(blurRatio, muxRatio),
+    };
+    scope.postMessage(message);
+  };
+
   const [blur, muxed] = await Promise.all([
-    measureBlur(request.video),
-    muxCleanedAudio(request.video, channels, request.sampleRate),
+    measureBlur(request.video, (ratio) => report("blur", ratio)),
+    muxCleanedAudio(request.video, channels, request.sampleRate, (ratio) =>
+      report("mux", ratio),
+    ),
   ]);
 
   return {
@@ -72,6 +90,7 @@ async function run(request: FinishVideoRequest): Promise<FinishVideoSuccess> {
 
 async function measureBlur(
   video: ArrayBuffer,
+  onProgress: (ratio: number) => void,
 ): Promise<{ isBlurry: boolean; variance: number }> {
   const input = new Input({
     source: new BufferSource(video),
@@ -87,13 +106,14 @@ async function measureBlur(
     const duration = await track.computeDuration();
     const sink = new VideoSampleSink(track);
     const variances: number[] = [];
+    const stamps = frameStamps(duration);
+    let seen = 0;
 
-    for await (const sample of sink.samplesAtTimestamps(frameStamps(duration))) {
-      if (!sample) {
-        continue;
-      }
-
+    for await (const sample of sink.samplesAtTimestamps(stamps)) {
       try {
+        if (!sample) {
+          continue;
+        }
         const bitmap = frameBitmap(sample);
         try {
           const { variance } = await blurMeter(bitmap);
@@ -102,13 +122,17 @@ async function measureBlur(
           bitmap.close();
         }
       } finally {
-        sample.close();
+        sample?.close();
+        seen += 1;
+        onProgress(stamps.length === 0 ? 1 : seen / stamps.length);
       }
     }
 
     if (variances.length === 0) {
       throw new Error(NO_FRAMES);
     }
+
+    onProgress(1);
 
     const variance = median(variances);
     return { isBlurry: varianceIsBlurry(variance), variance };
@@ -164,6 +188,7 @@ async function muxCleanedAudio(
   video: ArrayBuffer,
   channels: Float32Array[],
   sampleRate: number,
+  onProgress: (ratio: number) => void,
 ): Promise<{ video: ArrayBuffer; mimeType: string }> {
   const input = new Input({
     source: new BufferSource(video),
@@ -229,6 +254,7 @@ async function muxCleanedAudio(
       await audioSource.add(sample);
       sample.close();
       await conversion.execute({ until: timestamp });
+      onProgress(((offset + count) / frameCount) * 0.92);
     }
 
     audioSource.close();
@@ -238,6 +264,8 @@ async function muxCleanedAudio(
     if (!target.buffer) {
       throw new Error("Could not write the processed video.");
     }
+
+    onProgress(1);
 
     return { video: target.buffer, mimeType: output.format.mimeType };
   } catch (error) {

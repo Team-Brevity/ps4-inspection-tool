@@ -9,7 +9,7 @@ export function testAnalysisText(
   return readMock();
 }
 
-// REMOVE before publishing. Send PDF opens analysis when APP_ENV is test.
+// REMOVE before publishing. Analyze PDF opens analysis when APP_ENV is test.
 export function opensAnalysisOnSend(
   mock: string | null,
   fromAttach: boolean,

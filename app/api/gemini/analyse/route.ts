@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readAnalyseForm } from "@/features/pdf-gemini/analyse-request";
 import { analysisPieces } from "@/features/pdf-gemini/analysis-pieces";
+import { geminiErrorText, geminiHttpStatus, withBackoff } from "@/features/pdf-gemini/gemini-backoff";
 import { createGenAI } from "@/features/pdf-gemini/gemini-client";
 import {
   GeminiRequestError,
@@ -29,45 +30,42 @@ export async function POST(request: Request) {
   try {
     const config = readVideoGeminiConfig();
     const ai = createGenAI(config, TIMEOUT_MS);
-    const current = await ai.files.get({ name: parsed.request.name });
-    if (current.state === "FAILED") {
-      throw new GeminiRequestError(
-        current.error?.message || "The video failed to process.",
-        409,
+    const systemPrompt = await readSystemPrompt();
+    const text = await withBackoff(async () => {
+      const current = await ai.files.get({ name: parsed.request.name });
+      if (current.state === "FAILED") {
+        throw new GeminiRequestError(
+          current.error?.message || "The video failed to process.",
+          409,
+        );
+      }
+      if (current.state !== "ACTIVE" || !current.uri || !current.mimeType) {
+        throw new GeminiRequestError("The video is still processing.", 409);
+      }
+      return sendVideoAnalysis(
+        {
+          blurry: parsed.request.blurry,
+          systemPrompt,
+          pieces: analysisPieces({
+            video: { uri: current.uri, mimeType: current.mimeType },
+            floorplans: parsed.request.floorplans,
+            drawings: parsed.request.drawings,
+            details: parsed.request.details,
+            component: parsed.request.component,
+          }),
+        },
+        {
+          config,
+          generate: (params) => ai.models.generateContent(params),
+        },
       );
-    }
-    if (current.state !== "ACTIVE" || !current.uri || !current.mimeType) {
-      throw new GeminiRequestError("The video is still processing.", 409);
-    }
-    const text = await sendVideoAnalysis(
-      {
-        blurry: parsed.request.blurry,
-        systemPrompt: await readSystemPrompt(),
-        pieces: analysisPieces({
-          video: { uri: current.uri, mimeType: current.mimeType },
-          floorplans: parsed.request.floorplans,
-          drawings: parsed.request.drawings,
-          details: parsed.request.details,
-          component: parsed.request.component,
-        }),
-      },
-      {
-        config,
-        generate: (params) => ai.models.generateContent(params),
-      },
-    );
+    });
     return Response.json({ text });
   } catch (caught) {
-    if (caught instanceof GeminiRequestError) {
-      const status = caught.status >= 400 && caught.status <= 599 ? caught.status : 502;
-      return Response.json({ error: caught.message }, { status });
-    }
     const accessKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-    const message = caught instanceof Error ? caught.message : "Could not analyse this video.";
-    const redacted = accessKey ? message.split(accessKey).join("[redacted]") : message;
     return Response.json(
-      { error: redacted.slice(0, 400) || "Could not analyse this video." },
-      { status: 502 },
+      { error: geminiErrorText(caught, "Could not analyse this video.", accessKey) },
+      { status: geminiHttpStatus(caught) },
     );
   }
 }

@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T10:30:00+13:00",
+  "title": "Design System: Inspection tool",
+  "extensions": {
+    "colorMeta": {
+      "site-dust": {
+        "role": "neutral",
+        "displayName": "Site Dust",
+        "canonical": "#f4f1ec",
+        "tonalRamp": ["oklch(22% 0.012 80)", "oklch(32% 0.014 80)", "oklch(44% 0.016 80)", "oklch(56% 0.016 80)", "oklch(68% 0.014 80)", "oklch(80% 0.012 80)", "oklch(90% 0.01 80)", "oklch(96% 0.008 80)"]
+      },
+      "card-white": {
+        "role": "neutral",
+        "displayName": "Card White",
+        "canonical": "#fffcf8",
+        "tonalRamp": ["oklch(24% 0.008 85)", "oklch(34% 0.01 85)", "oklch(46% 0.01 85)", "oklch(58% 0.01 85)", "oklch(70% 0.01 85)", "oklch(82% 0.008 85)", "oklch(92% 0.006 85)", "oklch(98% 0.004 85)"]
+      },
+      "charcoal": {
+        "role": "neutral",
+        "displayName": "Charcoal",
+        "canonical": "#1c1917",
+        "tonalRamp": ["oklch(16% 0.01 60)", "oklch(24% 0.012 60)", "oklch(34% 0.012 60)", "oklch(46% 0.01 60)", "oklch(58% 0.01 60)", "oklch(72% 0.008 60)", "oklch(84% 0.006 60)", "oklch(94% 0.004 60)"]
+      },
+      "stone-note": {
+        "role": "neutral",
+        "displayName": "Stone Note",
+        "canonical": "#44403c",
+        "tonalRamp": ["oklch(18% 0.01 55)", "oklch(28% 0.012 55)", "oklch(38% 0.012 55)", "oklch(48% 0.012 55)", "oklch(60% 0.01 55)", "oklch(72% 0.008 55)", "oklch(84% 0.006 55)", "oklch(94% 0.004 55)"]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#cfc8be",
+        "tonalRamp": ["oklch(22% 0.012 75)", "oklch(32% 0.014 75)", "oklch(44% 0.016 75)", "oklch(56% 0.016 75)", "oklch(68% 0.016 75)", "oklch(78% 0.014 75)", "oklch(88% 0.012 75)", "oklch(95% 0.008 75)"]
+      },
+      "forest": {
+        "role": "primary",
+        "displayName": "Forest",
+        "canonical": "#065f46",
+        "tonalRamp": ["oklch(18% 0.03 166)", "oklch(28% 0.05 166)", "oklch(38% 0.075 166)", "oklch(45% 0.09 166)", "oklch(55% 0.08 166)", "oklch(68% 0.06 166)", "oklch(82% 0.04 166)", "oklch(94% 0.02 166)"]
+      },
+      "mint-wash": {
+        "role": "primary",
+        "displayName": "Mint Wash",
+        "canonical": "#e5f4ed",
+        "tonalRamp": ["oklch(22% 0.03 160)", "oklch(34% 0.04 160)", "oklch(46% 0.05 160)", "oklch(58% 0.05 160)", "oklch(70% 0.045 160)", "oklch(80% 0.035 160)", "oklch(90% 0.025 160)", "oklch(96% 0.015 160)"]
+      },
+      "pine": {
+        "role": "primary",
+        "displayName": "Pine",
+        "canonical": "#064e3b",
+        "tonalRamp": ["oklch(16% 0.03 166)", "oklch(26% 0.05 166)", "oklch(36% 0.07 166)", "oklch(44% 0.08 166)", "oklch(55% 0.07 166)", "oklch(68% 0.05 166)", "oklch(82% 0.035 166)", "oklch(94% 0.018 166)"]
+      },
+      "signal-red": {
+        "role": "primary",
+        "displayName": "Signal Red",
+        "canonical": "#b91c1c",
+        "tonalRamp": ["oklch(18% 0.05 27)", "oklch(28% 0.09 27)", "oklch(38% 0.13 27)", "oklch(48% 0.16 27)", "oklch(58% 0.14 27)", "oklch(70% 0.1 27)", "oklch(82% 0.06 27)", "oklch(94% 0.025 27)"]
+      },
+      "rest-dust": {
+        "role": "neutral",
+        "displayName": "Rest Dust",
+        "canonical": "#efece7",
+        "tonalRamp": ["oklch(22% 0.01 80)", "oklch(32% 0.012 80)", "oklch(44% 0.014 80)", "oklch(56% 0.014 80)", "oklch(68% 0.012 80)", "oklch(80% 0.01 80)", "oklch(90% 0.008 80)", "oklch(96% 0.006 80)"]
+      },
+      "faded-note": {
+        "role": "neutral",
+        "displayName": "Faded Note",
+        "canonical": "#57534e",
+        "tonalRamp": ["oklch(18% 0.01 60)", "oklch(28% 0.012 60)", "oklch(40% 0.012 60)", "oklch(50% 0.012 60)", "oklch(62% 0.01 60)", "oklch(74% 0.008 60)", "oklch(86% 0.006 60)", "oklch(95% 0.004 60)"]
+      },
+      "select-wash": {
+        "role": "primary",
+        "displayName": "Select Wash",
+        "canonical": "#c6e6d8",
+        "tonalRamp": ["oklch(22% 0.03 160)", "oklch(34% 0.04 160)", "oklch(46% 0.05 160)", "oklch(58% 0.05 160)", "oklch(70% 0.045 160)", "oklch(80% 0.04 160)", "oklch(88% 0.03 160)", "oklch(95% 0.018 160)"]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": ["oklch(20% 0 0)", "oklch(32% 0 0)", "oklch(44% 0 0)", "oklch(56% 0 0)", "oklch(68% 0 0)", "oklch(80% 0 0)", "oklch(90% 0 0)", "oklch(98% 0 0)"]
+      },
+      "editor-link": {
+        "role": "primary",
+        "displayName": "Editor Link",
+        "canonical": "#1d4ed8",
+        "tonalRamp": ["oklch(18% 0.04 264)", "oklch(28% 0.08 264)", "oklch(38% 0.12 264)", "oklch(48% 0.16 264)", "oklch(58% 0.14 264)", "oklch(70% 0.1 264)", "oklch(82% 0.06 264)", "oklch(94% 0.025 264)"]
+      }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "The page title. One per screen." },
+      "title": { "displayName": "Title", "purpose": "A panel or section title." },
+      "body": { "displayName": "Body", "purpose": "Reading copy." },
+      "label": { "displayName": "Label", "purpose": "Buttons, file names, hints, and status." }
+    },
+    "shadows": [
+      {
+        "name": "task-lift",
+        "value": "0 1px 2px rgb(28 25 23 / 0.06), 0 14px 32px -20px rgb(28 25 23 / 0.28)",
+        "purpose": "A card that holds a task. One shadow for the system."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "Press, screen arrival, and the progress fill."
+      },
+      {
+        "name": "press",
+        "value": "transform 160ms cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "Button press scales to 0.97. The drop zone scales to 0.985 in 150ms."
+      },
+      {
+        "name": "screen-in",
+        "value": "220ms cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "A screen rises 8px out of a 2px blur. One arrival per screen."
+      },
+      {
+        "name": "fill",
+        "value": "width 320ms cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "The drop zone fills from the left while a video processes."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one Forest action. Send, add, finalise.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Analyze PDF</button>",
+      "css": ".ds-btn-primary { height: 40px; padding: 0 16px; border: none; border-radius: 6px; background: var(--accent); color: var(--color-white, #fff); font-family: var(--font-geist-sans), sans-serif; font-size: 0.875rem; font-weight: 500; line-height: calc(1.25 / 0.875); cursor: pointer; transition: transform 160ms var(--ease-out), filter 160ms var(--ease-out), background-color 160ms var(--ease-out); } .ds-btn-primary:hover { filter: brightness(1.05); } .ds-btn-primary:active { transform: scale(0.97); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-btn-primary, .ds-btn-primary:active { transition: none; transform: none; } }"
+    },
+    {
+      "name": "Disabled Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary-disabled",
+      "description": "Primary action before the reviewer can take it.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\" disabled>Analyze PDF</button>",
+      "css": ".ds-btn-primary { height: 40px; padding: 0 16px; border: none; border-radius: 6px; background: #efece7; color: #57534e; font-family: var(--font-geist-sans), sans-serif; font-size: 0.875rem; font-weight: 500; cursor: not-allowed; } .ds-btn-primary:disabled { background: #efece7; color: #57534e; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "A secondary action on Card White. Back, adjust, cancel.",
+      "html": "<button class=\"ds-btn-outline\" type=\"button\">Back</button>",
+      "css": ".ds-btn-outline { height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-family: var(--font-geist-sans), sans-serif; font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: transform 160ms var(--ease-out), filter 160ms var(--ease-out); } .ds-btn-outline:hover { filter: brightness(1.05); } .ds-btn-outline:active { transform: scale(0.97); } .ds-btn-outline:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-btn-outline, .ds-btn-outline:active { transition: none; transform: none; } }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "A row action. Remove a file.",
+      "html": "<button class=\"ds-btn-ghost\" type=\"button\">Remove</button>",
+      "css": ".ds-btn-ghost { padding: 4px 8px; border: none; border-radius: 6px; background: transparent; color: var(--muted); font-family: var(--font-geist-sans), sans-serif; font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: transform 160ms var(--ease-out); } .ds-btn-ghost:active { transform: scale(0.97); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-btn-ghost:active { transform: none; } }"
+    },
+    {
+      "name": "Task Card",
+      "kind": "card",
+      "refersTo": "card-task",
+      "description": "A lifted card-white surface on site dust. The intake panels.",
+      "html": "<section class=\"ds-card\"><h2 class=\"ds-card-title\">Inspection video</h2><p class=\"ds-card-copy\">Drop a video here, or click to choose a file.</p></section>",
+      "css": ".ds-card { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); padding: 16px; box-shadow: 0 1px 2px rgb(28 25 23 / 0.06), 0 14px 32px -20px rgb(28 25 23 / 0.28); font-family: var(--font-geist-sans), sans-serif; } .ds-card-title { margin: 0 0 16px; font-size: 1.125rem; font-weight: 600; letter-spacing: -0.025em; line-height: calc(1.75 / 1.125); } .ds-card-copy { margin: 0; font-size: 1rem; line-height: 1.5; }"
+    },
+    {
+      "name": "Drop Zone",
+      "kind": "input",
+      "refersTo": "drop-zone",
+      "description": "The file target. Dashed at rest, Mint Wash when filled, and a left-to-right fill while a video processes.",
+      "html": "<div class=\"ds-drop\" role=\"group\" aria-label=\"Inspection video\"><span class=\"ds-drop-fill\"></span><span class=\"ds-drop-title\">Clip.mp4</span><span class=\"ds-drop-hint\">Click or drop to replace</span></div>",
+      "css": ".ds-drop { position: relative; display: flex; min-height: 160px; flex-direction: column; align-items: center; justify-content: center; gap: 4px; overflow: hidden; border: 1px solid var(--accent); border-radius: 6px; background: var(--surface); padding: 32px 24px; text-align: center; font-family: var(--font-geist-sans), sans-serif; } .ds-drop-fill { position: absolute; inset: 0 auto 0 0; width: 62%; border-radius: 0 16px 16px 0; background-color: #cfe8dc; background-image: linear-gradient(90deg, color-mix(in oklab, var(--accent) 14%, white) 0%, color-mix(in oklab, var(--accent) 40%, white) 100%); box-shadow: inset -12px 0 16px rgb(255 255 255 / 0.4); } .ds-drop-title, .ds-drop-hint { position: relative; color: var(--accent-ink); } .ds-drop-title { font-size: 1rem; font-weight: 500; } .ds-drop-hint { font-size: 0.875rem; }"
+    },
+    {
+      "name": "File Row",
+      "kind": "chip",
+      "refersTo": "file-row",
+      "description": "One attached PDF, with a ghost remove action.",
+      "html": "<div class=\"ds-file\"><span class=\"ds-file-name\">Drawing set.pdf</span><button class=\"ds-btn-ghost\" type=\"button\">Remove</button></div>",
+      "css": ".ds-file { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 12px; font-family: var(--font-geist-sans), sans-serif; } .ds-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 0.875rem; } .ds-btn-ghost { padding: 4px 8px; border: none; border-radius: 6px; background: transparent; color: var(--muted); font-size: 0.875rem; font-weight: 500; cursor: pointer; }"
+    },
+    {
+      "name": "Playback Well",
+      "kind": "custom",
+      "refersTo": "playback-well",
+      "description": "A 240px by 384px well. The video fits inside with native controls.",
+      "html": "<div class=\"ds-player\" role=\"img\" aria-label=\"Playback well\"></div>",
+      "css": ".ds-player { height: 240px; width: 100%; max-width: 384px; margin-inline: auto; border-radius: 6px; background: var(--ink); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Evidence Desk",
+    "overview": "The Evidence Desk is a quiet place to look. Site dust is the page. A task sits on card white and lifts off it. Forest green appears only when the reviewer can act. The video and the drawings take the room, and the controls stay small.\n\nThe mood is documentary and precise. Density is comfortable. Motion is a press and a short arrival, not a show. Indigo dashboards, glass, and decoration are out.",
+    "keyCharacteristics": [
+      "Site dust page, card-white tasks, one lift",
+      "Forest green is the only action color",
+      "Corners stay at 6px",
+      "A press scales to 0.97",
+      "The picture and the drawing come first"
+    ],
+    "rules": [
+      {
+        "name": "The One Green Rule",
+        "body": "Forest is the only action color, and it stays scarce. Signal Red is an error, never a second brand. Mint Wash and Pine belong to the drop zone and to text on green, not to new accents.",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Scale Rule",
+        "body": "There is no display size. The page title is a headline. A section title is a title. Controls are labels.",
+        "section": "typography"
+      },
+      {
+        "name": "The Desk Gap Rule",
+        "body": "The two intake panels sit 16px apart, side by side from 768px and stacked below that. Don't glue them into one shared border.",
+        "section": "layout"
+      },
+      {
+        "name": "The One Lift Rule",
+        "body": "One shadow marks a surface that holds a task. Do not invent a second shadow, and do not use a hard offset.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Short Corner Rule",
+        "body": "Task surfaces, buttons, drop zones, and the playback well use a 6px corner. Do not use pills. Do not use sharp corners on those surfaces.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do set the page to Site Dust and a task surface to Card White.",
+      "Do use Forest for the one primary action, with white label text.",
+      "Do lift a task card with the one task-lift shadow.",
+      "Do answer a press with scale 0.97 in 160ms on `cubic-bezier(0.23, 1, 0.32, 1)`.",
+      "Do keep focus as a 2px Forest outline, 2px outside the control.",
+      "Do keep the video and the drawings larger than the controls."
+    ],
+    "donts": [
+      "Don't use indigo, glass, or decoration.",
+      "Don't start a new screen on pure white with the default stone border. That pairing is drift.",
+      "Don't add a second accent, a second shadow, or a display headline.",
+      "Don't let a control grow to compete with the video or the drawing.",
+      "Don't use Editor Link outside the rich-text field."
+    ]
+  }
+}
