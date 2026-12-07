@@ -152,7 +152,7 @@ export function FieldEditor({
             border: "none",
             borderRadius: 0,
             overflow: "hidden",
-            background: "white",
+            background: "transparent",
           },
         }}
       />

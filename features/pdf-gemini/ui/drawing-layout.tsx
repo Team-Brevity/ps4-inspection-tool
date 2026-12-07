@@ -27,6 +27,9 @@ import {
   checkSibling,
   clampFontSize,
   decodeImageDrag,
+  fontSizeFromInput,
+  TEXT_SIZE_MAX,
+  TEXT_SIZE_MIN,
   defaultTextStyle,
   fieldCoverBox,
   figureIndexes,
@@ -127,6 +130,7 @@ export function DrawingLayout({
   const [imagesByKey, setImagesByKey] = useState<Record<string, Placed[]>>({});
   const [checksByKey, setChecksByKey] = useState<Record<string, boolean>>({});
   const [focused, setFocused] = useState<FocusedField | null>(null);
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
   const [tool, setTool] = useState<ViewTool>("arrow");
@@ -324,6 +328,10 @@ export function DrawingLayout({
       return next;
     });
   }, [widgets, pageSizes]);
+
+  useEffect(() => {
+    setSizeDraft(null);
+  }, [focused?.key]);
 
   const focusedEntry = focused ? textByKey[focused.key] : null;
 
@@ -813,7 +821,7 @@ export function DrawingLayout({
                             <div
                               key={widget.key}
                               style={fieldStyle(widget.box, page)}
-                              className="field-overlay absolute overflow-hidden bg-white"
+                              className="field-overlay absolute overflow-hidden"
                             >
                               <FieldEditor
                                 value={entry.value}
@@ -892,7 +900,7 @@ export function DrawingLayout({
                               }
                               void acceptDrop(widget.key, binding.max, event);
                             }}
-                            className="field-overlay absolute bg-white"
+                            className="field-overlay absolute"
                           >
                             {items.length === 0 ? (
                               <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-stone-500">
@@ -973,15 +981,30 @@ export function DrawingLayout({
             <span className="sr-only">Font size</span>
             <input
               type="number"
-              min={8}
-              max={96}
-              value={Math.round(focusedEntry.style.fontSize)}
+              min={TEXT_SIZE_MIN}
+              max={TEXT_SIZE_MAX}
+              value={sizeDraft ?? String(Math.round(focusedEntry.style.fontSize))}
               onChange={(event) => {
-                const fontSize = clampFontSize(Number(event.target.value));
+                const raw = event.target.value;
+                setSizeDraft(raw);
+                const fontSize = fontSizeFromInput(raw);
+                if (fontSize === null) {
+                  return;
+                }
                 commitText(focused.key, focusedEntry.style, (current) => ({
                   ...current,
                   style: { ...current.style, fontSize },
                 }));
+              }}
+              onBlur={() => {
+                if (sizeDraft !== null) {
+                  const fontSize = clampFontSize(Math.round(Number(sizeDraft)));
+                  commitText(focused.key, focusedEntry.style, (current) => ({
+                    ...current,
+                    style: { ...current.style, fontSize },
+                  }));
+                }
+                setSizeDraft(null);
               }}
               className={`${controlClass} w-16`}
             />

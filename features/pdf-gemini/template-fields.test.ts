@@ -8,7 +8,10 @@ import {
   checkSibling,
   decodeImageDrag,
   defaultTextStyle,
+  fontSizeFromInput,
   httpUrl,
+  TEXT_SIZE_MAX,
+  TEXT_SIZE_MIN,
   encodeImageDrag,
   figureIndexes,
   CHECK_COLORS,
@@ -274,6 +277,19 @@ describe("httpUrl", () => {
     assert.equal(httpUrl(" example.com "), "https://example.com/");
     assert.equal(httpUrl("javascript:alert(1)"), null);
     assert.equal(httpUrl(""), null);
+  });
+});
+
+describe("fontSizeFromInput", () => {
+  it("leaves a partial size uncommitted", () => {
+    assert.equal(fontSizeFromInput(""), null);
+    assert.equal(fontSizeFromInput("1"), null);
+    assert.equal(fontSizeFromInput("7"), null);
+    assert.equal(fontSizeFromInput("8."), null);
+    assert.equal(fontSizeFromInput(String(TEXT_SIZE_MIN)), TEXT_SIZE_MIN);
+    assert.equal(fontSizeFromInput("16"), 16);
+    assert.equal(fontSizeFromInput(String(TEXT_SIZE_MAX)), TEXT_SIZE_MAX);
+    assert.equal(fontSizeFromInput(String(TEXT_SIZE_MAX + 1)), null);
   });
 });
 

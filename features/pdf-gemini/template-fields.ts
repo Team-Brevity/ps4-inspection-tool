@@ -49,8 +49,8 @@ export type ImageDrag =
 const INSET_X = 0.06;
 const INSET_Y = 0.02;
 const GAP = 0.04;
-const TEXT_SIZE_MIN = 8;
-const TEXT_SIZE_MAX = 38;
+export const TEXT_SIZE_MIN = 8;
+export const TEXT_SIZE_MAX = 38;
 
 export const IMAGE_DRAG_TYPE = "application/x-inspection-image";
 export const FIELD_BORDER_PAD_PT = 6;
@@ -266,6 +266,18 @@ export function clampFontSize(size: number): number {
     return TEXT_SIZE_MIN;
   }
   return Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, size));
+}
+
+// A half-typed size such as "1" is not committed, so the field can be edited.
+export function fontSizeFromInput(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) {
+    return null;
+  }
+  const size = Number(raw);
+  if (size < TEXT_SIZE_MIN || size > TEXT_SIZE_MAX) {
+    return null;
+  }
+  return size;
 }
 
 export function defaultTextStyle(fieldHeightPx: number): TextStyle {

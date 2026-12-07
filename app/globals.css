@@ -24,6 +24,7 @@ body {
   .field-editor .rsw-ce:focus {
     border: none !important;
     outline: none !important;
+    background: transparent !important;
   }
 
   .field-editor ul,
