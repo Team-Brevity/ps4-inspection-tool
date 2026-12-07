@@ -33,7 +33,7 @@ export type TextStyle = {
 };
 
 export type ImageDrag =
-  | { kind: "frame"; seconds: number; alt: string }
+  | { kind: "frame"; seconds: number; alt: string; previewUrl?: string }
   | { kind: "crop"; sourceIndex: number; page: number; box: Box; alt: string };
 
 const INSET = 0.06;
@@ -134,7 +134,12 @@ export function decodeImageDrag(raw: string): ImageDrag | null {
     if (typeof record.seconds !== "number" || !Number.isFinite(record.seconds) || record.seconds < 0) {
       return null;
     }
-    return { kind: "frame", seconds: record.seconds, alt: record.alt };
+    const previewUrl = typeof record.previewUrl === "string" && record.previewUrl !== ""
+      ? record.previewUrl
+      : undefined;
+    return previewUrl
+      ? { kind: "frame", seconds: record.seconds, alt: record.alt, previewUrl }
+      : { kind: "frame", seconds: record.seconds, alt: record.alt };
   }
   if (record.kind === "crop") {
     if (

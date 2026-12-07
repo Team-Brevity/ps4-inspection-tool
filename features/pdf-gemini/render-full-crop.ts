@@ -40,6 +40,6 @@ export async function renderFullCrop(
     }
     return blob;
   } finally {
-    await doc.cleanup();
+    void doc.cleanup();
   }
 }

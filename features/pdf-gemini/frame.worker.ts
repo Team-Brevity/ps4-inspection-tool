@@ -87,12 +87,10 @@ async function openVideo(video: ArrayBuffer) {
     if (width < 2 || height < 2) {
       throw new Error(NO_FRAME);
     }
-    const longEdge = Math.max(width, height);
-    const scale = longEdge > ANALYSIS_LONG_EDGE ? ANALYSIS_LONG_EDGE / longEdge : 1;
     const scored = scoreSize(width, height);
     sink = new CanvasSink(track, {
-      width: Math.max(2, Math.round(width * scale)),
-      height: Math.max(2, Math.round(height * scale)),
+      width: Math.max(2, Math.round(width)),
+      height: Math.max(2, Math.round(height)),
       fit: "fill",
     });
     scoreSink = new CanvasSink(track, {
@@ -139,45 +137,92 @@ function closeVideo() {
   }
 }
 
+const fullFrames = new Map<number, ArrayBuffer>();
+let tail: Promise<void> = Promise.resolve();
+
+function frameKey(seconds: number): number {
+  return Math.round(seconds * 1000);
+}
+
+function withSink<T>(job: () => Promise<T>): Promise<T> {
+  const run = tail.then(job, job);
+  tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function sendFrame(id: string, image: ArrayBuffer) {
+  const copy = image.slice(0);
+  scope.postMessage({ type: "frame", id, image: copy }, [copy]);
+}
+
+async function drawFull(seconds: number): Promise<HTMLCanvasElement | OffscreenCanvas> {
+  if (!sink) {
+    throw new Error(NO_FRAME);
+  }
+  const wrapped = await sink.getCanvas(seconds);
+  if (!wrapped) {
+    throw new Error(NO_FRAME);
+  }
+  const full = await canvasJpeg(wrapped.canvas, FULL_JPEG_QUALITY);
+  fullFrames.set(frameKey(seconds), full);
+  return wrapped.canvas;
+}
+
 async function grabFull(id: string, seconds: number) {
-  if (!videoTrack || closing) {
-    scope.postMessage({ type: "error", id, error: NO_FRAME });
+  const cached = fullFrames.get(frameKey(seconds));
+  if (cached && !closing) {
+    sendFrame(id, cached);
     return;
   }
-  let fullSink: CanvasSink | null = null;
-  try {
-    const width = Math.max(2, Math.round(await videoTrack.getDisplayWidth()));
-    const height = Math.max(2, Math.round(await videoTrack.getDisplayHeight()));
+  return withSink(async () => {
     if (closing) {
+      scope.postMessage({ type: "error", id, error: NO_FRAME });
       return;
     }
-    fullSink = new CanvasSink(videoTrack, { width, height, fit: "fill" });
-    const image = await jpegAt(fullSink, seconds, FULL_JPEG_QUALITY);
-    if (closing) {
-      return;
+    try {
+      const cached = fullFrames.get(frameKey(seconds));
+      if (cached) {
+        sendFrame(id, cached);
+        return;
+      }
+      if (!sink) {
+        scope.postMessage({ type: "error", id, error: NO_FRAME });
+        return;
+      }
+      await drawFull(seconds);
+      const image = fullFrames.get(frameKey(seconds));
+      if (!image || closing) {
+        scope.postMessage({ type: "error", id, error: NO_FRAME });
+        return;
+      }
+      sendFrame(id, image);
+    } catch (caught: unknown) {
+      postFailure(id, caught);
     }
-    scope.postMessage({ type: "frame", id, image }, [image]);
-  } catch (caught: unknown) {
-    postFailure(id, caught);
-  } finally {
-    fullSink = null;
-  }
+  });
 }
 
 async function grab(id: string, seconds: number) {
-  if (!sink || closing) {
-    scope.postMessage({ type: "error", id, error: NO_FRAME });
-    return;
-  }
-  try {
-    const image = await jpegAt(sink, seconds);
-    if (closing) {
+  return withSink(async () => {
+    if (!sink || closing) {
+      scope.postMessage({ type: "error", id, error: NO_FRAME });
       return;
     }
-    scope.postMessage({ type: "frame", id, image }, [image]);
-  } catch (caught: unknown) {
-    postFailure(id, caught);
-  }
+    try {
+      const canvas = await drawFull(seconds);
+      if (closing) {
+        scope.postMessage({ type: "error", id, error: NO_FRAME });
+        return;
+      }
+      const image = await previewJpeg(canvas);
+      scope.postMessage({ type: "frame", id, image }, [image]);
+    } catch (caught: unknown) {
+      postFailure(id, caught);
+    }
+  });
 }
 
 async function scanAround(id: string, seconds: number) {
@@ -186,29 +231,34 @@ async function scanAround(id: string, seconds: number) {
     return;
   }
   try {
-    const duration = await videoTrack.computeDuration();
-    if (closing) {
-      return;
-    }
-    const windows = searchWindows(seconds, duration);
-    const grouped = await collectSamples(windows);
-    if (closing || !grouped) {
-      return;
-    }
-    const frames: AroundFrame[] = [];
-    for (const window of windows) {
-      const encoded = await encodeWinner(window.place, grouped.get(window.place) ?? []);
+      const duration = await videoTrack.computeDuration();
       if (closing) {
+        scope.postMessage({ type: "error", id, error: NO_FRAME });
         return;
       }
-      if (encoded) {
-        frames.push(encoded);
+      const windows = searchWindows(seconds, duration);
+      const grouped = await collectSamples(windows);
+      if (closing || !grouped) {
+        if (closing) {
+          scope.postMessage({ type: "error", id, error: NO_FRAME });
+        }
+        return;
       }
-    }
-    scope.postMessage(
-      { type: "around", id, frames },
-      frames.map((frame) => frame.image),
-    );
+      const frames: AroundFrame[] = [];
+      for (const window of windows) {
+        const encoded = await encodeWinner(window.place, grouped.get(window.place) ?? []);
+        if (closing) {
+          scope.postMessage({ type: "error", id, error: NO_FRAME });
+          return;
+        }
+        if (encoded) {
+          frames.push(encoded);
+        }
+      }
+      scope.postMessage(
+        { type: "around", id, frames },
+        frames.map((frame) => frame.image),
+      );
   } catch (caught: unknown) {
     postFailure(id, caught);
   }
@@ -259,7 +309,8 @@ async function encodeWinner(
   if (!winner || !sink) {
     return null;
   }
-  const image = await jpegAt(sink, winner.seconds);
+  const canvas = await withSink(() => drawFull(winner.seconds));
+  const image = await previewJpeg(canvas);
   return { seconds: winner.seconds, place, image };
 }
 
@@ -298,6 +349,25 @@ function postFailure(id: string, caught: unknown) {
     id,
     error: caught instanceof Error ? caught.message : NO_FRAME,
   });
+}
+
+async function previewJpeg(
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+): Promise<ArrayBuffer> {
+  const longEdge = Math.max(canvas.width, canvas.height);
+  if (longEdge <= ANALYSIS_LONG_EDGE) {
+    return canvasJpeg(canvas, JPEG_QUALITY);
+  }
+  const scale = ANALYSIS_LONG_EDGE / longEdge;
+  const width = Math.max(2, Math.round(canvas.width * scale));
+  const height = Math.max(2, Math.round(canvas.height * scale));
+  const small = new OffscreenCanvas(width, height);
+  const context = small.getContext("2d");
+  if (!context) {
+    throw new Error(NO_FRAME);
+  }
+  context.drawImage(canvas, 0, 0, width, height);
+  return canvasJpeg(small, JPEG_QUALITY);
 }
 
 async function jpegAt(

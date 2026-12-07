@@ -434,7 +434,12 @@ function ShotBox({ shot }: { shot: SharedShot }) {
             alt={shot.title}
             draggable
             onDragStart={(event) =>
-              dragStart(event, { kind: "frame", seconds: shot.seconds, alt: shot.title })
+              dragStart(event, {
+                kind: "frame",
+                seconds: shot.seconds,
+                alt: shot.title,
+                previewUrl: event.currentTarget.src,
+              })
             }
             className="w-full cursor-grab rounded-md object-contain"
           />
@@ -672,6 +677,7 @@ function ReasonFrame({
               kind: "frame",
               seconds: selected.seconds,
               alt: `Frame at ${label}`,
+              previewUrl: event.currentTarget.src,
             });
           }}
           onPointerDown={onPointerDown}

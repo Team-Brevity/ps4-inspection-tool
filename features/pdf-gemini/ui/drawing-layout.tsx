@@ -11,6 +11,7 @@ import {
 import {
   TransformComponent,
   TransformWrapper,
+  type ReactZoomPanPinchContentRef,
 } from "react-zoom-pan-pinch";
 import type { CapturedExtraction } from "../render-extraction";
 import { loadPdfDocument } from "../render-extraction";
@@ -34,6 +35,9 @@ import {
 } from "../template-fields";
 
 const TEMPLATE_URL = `/templates/${encodeURIComponent("Brevity 24111514-03A_test PS4.pdf")}`;
+const BORDER_PAD_PT = 3;
+
+type ViewTool = "arrow" | "zoom" | "pinch";
 
 type Widget = {
   name: string;
@@ -81,8 +85,9 @@ export function DrawingLayout({
   captureFrame: ((seconds: number) => Promise<Blob>) | null;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
+  const transformRef = useRef<ReactZoomPanPinchContentRef>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const focusRef = useRef<HTMLTextAreaElement | null>(null);
+  const focusRef = useRef<HTMLInputElement | null>(null);
   const canvasRefs = useRef<Array<HTMLCanvasElement | null>>([]);
   const urls = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -97,6 +102,7 @@ export function DrawingLayout({
   const [focused, setFocused] = useState<FocusedField | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
+  const [tool, setTool] = useState<ViewTool>("arrow");
   const [layoutTick, setLayoutTick] = useState(0);
   const [barPos, setBarPos] = useState({ top: 8, left: 8 });
 
@@ -111,6 +117,29 @@ export function DrawingLayout({
       held.clear();
     };
   }, []);
+
+  useEffect(() => {
+    const node = frameRef.current;
+    if (!node || tool !== "arrow") {
+      return;
+    }
+    const frame = node;
+    function onWheel(event: WheelEvent) {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".style-bar, .view-tools")) {
+        return;
+      }
+      event.preventDefault();
+      const api = transformRef.current;
+      if (!api) {
+        return;
+      }
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1;
+      void api.panBy(-event.deltaX * unit, -event.deltaY * unit, 0);
+    }
+    frame.addEventListener("wheel", onWheel, { passive: false });
+    return () => frame.removeEventListener("wheel", onWheel);
+  }, [tool]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -302,9 +331,14 @@ export function DrawingLayout({
       return;
     }
     const id = crypto.randomUUID();
+    const previewUrl = await copyPreview(drag);
     let accepted = false;
     setImagesByName((current) => {
-      const placed = placeImage(current[name] ?? [], { id, alt: drag.alt, url: null }, max);
+      const placed = placeImage(
+        current[name] ?? [],
+        { id, alt: drag.alt, url: previewUrl },
+        max,
+      );
       if (!placed) {
         return current;
       }
@@ -312,6 +346,9 @@ export function DrawingLayout({
       return { ...current, [name]: placed };
     });
     if (!accepted) {
+      if (previewUrl) {
+        forget(previewUrl);
+      }
       return;
     }
     try {
@@ -320,24 +357,28 @@ export function DrawingLayout({
         return;
       }
       const url = URL.createObjectURL(blob);
-      let kept = false;
+      urls.current.add(url);
       setImagesByName((current) => {
         const items = current[name] ?? [];
-        if (!items.some((item) => item.id === id)) {
+        const previous = items.find((item) => item.id === id);
+        if (!previous) {
+          queueMicrotask(() => forget(url));
           return current;
         }
-        kept = true;
-        urls.current.add(url);
+        if (previous.url && previous.url !== url) {
+          const previousUrl = previous.url;
+          queueMicrotask(() => forget(previousUrl));
+        }
         return {
           ...current,
           [name]: items.map((item) => (item.id === id ? { ...item, url } : item)),
         };
       });
-      if (!kept) {
-        URL.revokeObjectURL(url);
-      }
     } catch (caught: unknown) {
       if (!mounted.current) {
+        return;
+      }
+      if (previewUrl) {
         return;
       }
       setImagesByName((current) => ({
@@ -345,6 +386,24 @@ export function DrawingLayout({
         [name]: removeImage(current[name] ?? [], id),
       }));
       setDropError(caught instanceof Error ? caught.message : "Could not capture this image.");
+    }
+  }
+
+  async function copyPreview(drag: ImageDrag): Promise<string | null> {
+    if (drag.kind !== "frame" || !drag.previewUrl) {
+      return null;
+    }
+    try {
+      const response = await fetch(drag.previewUrl);
+      if (!response.ok) {
+        return null;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      urls.current.add(url);
+      return url;
+    } catch {
+      return null;
     }
   }
 
@@ -364,7 +423,31 @@ export function DrawingLayout({
 
   return (
     <div ref={frameRef} className="absolute inset-0">
+      <div
+        role="group"
+        aria-label="View tools"
+        className="view-tools absolute top-2 left-2 z-20 flex gap-1 rounded-md border border-stone-300 bg-white p-1 shadow-sm"
+      >
+        {(
+          [
+            ["arrow", "Arrow"],
+            ["zoom", "Zoom"],
+            ["pinch", "Pinch"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={tool === id}
+            onClick={() => setTool(id)}
+            className={toggleClass(tool === id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <TransformWrapper
+        ref={transformRef}
         minScale={SNIP_MIN_SCALE}
         maxScale={SNIP_MAX_SCALE}
         initialScale={1}
@@ -374,6 +457,14 @@ export function DrawingLayout({
         autoAlignment={{ disabled: true }}
         doubleClick={{ disabled: true }}
         panning={{ velocityDisabled: true, excluded: ["field-overlay"] }}
+        wheel={
+          tool === "zoom"
+            ? { disabled: false }
+            : tool === "pinch"
+              ? { wheelDisabled: true, touchPadDisabled: false }
+              : { disabled: true }
+        }
+        pinch={{ disabled: tool !== "pinch" }}
         onTransform={() => {
           if (focused) {
             setLayoutTick((value) => value + 1);
@@ -385,7 +476,18 @@ export function DrawingLayout({
           wrapperStyle={{ width: "100%", height: "100%" }}
           contentStyle={{ width: "fit-content", height: "fit-content" }}
         >
-          <div className="flex flex-col gap-3">
+          <div
+            className="flex flex-col gap-3"
+            onPointerDown={(event) => {
+              const target = event.target;
+              if (target instanceof Element && target.closest(".field-overlay, .style-bar")) {
+                return;
+              }
+              focusRef.current?.blur();
+              focusRef.current = null;
+              setFocused(null);
+            }}
+          >
             {Array.from({ length: pageCount }, (_, index) => (
               <div key={index} className="relative bg-white">
                 <canvas
@@ -401,22 +503,18 @@ export function DrawingLayout({
                     if (!binding) {
                       return null;
                     }
-                    const boxStyle = {
-                      left: `${widget.box.left}%`,
-                      top: `${widget.box.top}%`,
-                      width: `${widget.box.width}%`,
-                      height: `${widget.box.height}%`,
-                    };
                     if (binding.kind === "text") {
                       const entry = entryFor(widget);
+                      const page = pageSizes[widget.pageIndex];
                       return (
-                        <textarea
+                        <input
                           key={widget.name}
                           ref={
                             focused?.name === widget.name && focused.pageIndex === widget.pageIndex
                               ? focusRef
                               : undefined
                           }
+                          type="text"
                           aria-label={fieldLabel(widget.name)}
                           value={entry.value}
                           onChange={(event) => {
@@ -443,8 +541,8 @@ export function DrawingLayout({
                             setFocused({ name: widget.name, pageIndex: widget.pageIndex });
                           }}
                           onBlur={keepFocus}
-                          style={{ ...boxStyle, ...textCss(entry.style) }}
-                          className="field-overlay absolute resize-none overflow-auto border border-transparent bg-transparent px-1 py-0.5 outline-none hover:border-stone-300 focus:border-emerald-800"
+                          style={{ ...fieldStyle(widget.box, page), ...textCss(entry.style) }}
+                          className="field-overlay absolute box-border min-h-0 appearance-none overflow-hidden border-0 bg-white px-1 whitespace-nowrap outline-none"
                           spellCheck
                         />
                       );
@@ -463,7 +561,7 @@ export function DrawingLayout({
                         key={widget.name}
                         role="group"
                         aria-label={fieldLabel(widget.name)}
-                        style={boxStyle}
+                        style={fieldStyle(widget.box, page)}
                         onDragOver={(event) => {
                           if (!hasImageDrag(event.dataTransfer)) {
                             return;
@@ -484,11 +582,7 @@ export function DrawingLayout({
                           }
                           void acceptDrop(widget.name, binding.max, event);
                         }}
-                        className={`field-overlay absolute ${
-                          items.length === 0 || hot
-                            ? "border border-dashed border-stone-400"
-                            : "border border-transparent"
-                        } ${hot ? "border-emerald-800 bg-emerald-800/10" : ""}`}
+                        className="field-overlay absolute bg-white"
                       >
                         {items.length === 0 ? (
                           <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-stone-500">
@@ -562,7 +656,7 @@ export function DrawingLayout({
           }}
           onBlur={keepFocus}
           style={{ top: barPos.top, left: barPos.left }}
-          className="absolute z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1 rounded-md border border-stone-300 bg-white p-2 shadow-sm"
+          className="style-bar absolute z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1 rounded-md border border-stone-300 bg-white p-2 shadow-sm"
         >
           <label>
             <span className="sr-only">Font</span>
@@ -676,6 +770,30 @@ export function DrawingLayout({
       ) : null}
     </div>
   );
+}
+
+function fieldStyle(box: PagePercent, page: PageSize | undefined) {
+  const covered = coverBox(box, page);
+  return {
+    left: `${covered.left}%`,
+    top: `${covered.top}%`,
+    width: `${covered.width}%`,
+    height: `${covered.height}%`,
+  };
+}
+
+function coverBox(box: PagePercent, page: PageSize | undefined): PagePercent {
+  if (!page || !(page.width > 0) || !(page.height > 0)) {
+    return box;
+  }
+  const padX = (BORDER_PAD_PT / page.width) * 100;
+  const padY = (BORDER_PAD_PT / page.height) * 100;
+  return {
+    left: box.left - padX,
+    top: box.top - padY,
+    width: box.width + padX * 2,
+    height: box.height + padY * 2,
+  };
 }
 
 function textCss(style: TextStyle): {

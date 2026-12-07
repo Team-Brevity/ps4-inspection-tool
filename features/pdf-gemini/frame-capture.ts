@@ -45,6 +45,12 @@ export function openFrameCapture(file: Blob): FrameCapture {
       return;
     }
     if (message.type === "closed") {
+      const error = new Error("Closed.");
+      failReady(error);
+      for (const job of pending.values()) {
+        job.reject(error);
+      }
+      pending.clear();
       worker.terminate();
       return;
     }
