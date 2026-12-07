@@ -107,6 +107,7 @@ export function DrawingLayout({
   const transformRef = useRef<ReactZoomPanPinchContentRef>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef<HTMLElement | null>(null);
+  const focusedAt = useRef(0);
   const canvasRefs = useRef<Array<HTMLCanvasElement | null>>([]);
   const urls = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -389,14 +390,32 @@ export function DrawingLayout({
 
   function keepFocus(event: FocusEvent<HTMLElement>) {
     const next = event.relatedTarget;
+    if (next instanceof Element && (next.closest(".field-overlay") || next.closest(".style-bar"))) {
+      return;
+    }
     if (next instanceof Node && (barRef.current?.contains(next) || focusRef.current === next)) {
+      return;
+    }
+    if (next == null && performance.now() - focusedAt.current < 100) {
+      const field = focusRef.current;
+      requestAnimationFrame(() => {
+        if (field instanceof HTMLElement && field.isConnected && document.activeElement !== field) {
+          field.focus();
+        }
+      });
       return;
     }
     const field = focusRef.current;
     const bar = barRef.current;
     requestAnimationFrame(() => {
       const active = document.activeElement;
-      if (active instanceof Node && (bar?.contains(active) || field === active)) {
+      if (
+        active instanceof Element &&
+        (active.closest(".field-overlay") || active.closest(".style-bar") || bar?.contains(active))
+      ) {
+        return;
+      }
+      if (active instanceof Node && field === active) {
         return;
       }
       setFocused(null);
@@ -811,6 +830,7 @@ export function DrawingLayout({
                                 }}
                                 onRejectStyle={() => rejectStyle(widget.key)}
                                 onFocus={(node) => {
+                                  focusedAt.current = performance.now();
                                   focusRef.current = node;
                                   setTextByKey((current) =>
                                     current[widget.key]

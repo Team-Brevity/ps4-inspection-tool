@@ -50,7 +50,7 @@ const INSET_X = 0.06;
 const INSET_Y = 0.02;
 const GAP = 0.04;
 const TEXT_SIZE_MIN = 8;
-const TEXT_SIZE_MAX = 96;
+const TEXT_SIZE_MAX = 38;
 
 export const IMAGE_DRAG_TYPE = "application/x-inspection-image";
 export const FIELD_BORDER_PAD_PT = 6;
@@ -268,10 +268,10 @@ export function clampFontSize(size: number): number {
   return Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, size));
 }
 
-export function defaultTextStyle(_fieldHeightPx: number): TextStyle {
+export function defaultTextStyle(fieldHeightPx: number): TextStyle {
   return {
     fontFamily: "Arial",
-    fontSize: 28,
+    fontSize: clampFontSize(fieldHeightPx * 0.8),
     color: "#1c1917",
     align: "left",
   };

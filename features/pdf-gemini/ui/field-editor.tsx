@@ -51,7 +51,7 @@ export function FieldEditor({
   onRejectRef.current = onRejectStyle;
 
   useEffect(() => {
-    if (line !== "multi" || !focused) {
+    if (line !== "multi") {
       return;
     }
     function onClick(event: MouseEvent) {
@@ -94,7 +94,7 @@ export function FieldEditor({
       document.removeEventListener("selectionchange", remember);
       document.removeEventListener("click", onClick);
     };
-  }, [focused, line]);
+  }, [line]);
 
   useLayoutEffect(() => {
     const node = editorRef.current;
