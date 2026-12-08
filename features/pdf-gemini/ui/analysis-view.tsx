@@ -165,7 +165,7 @@ export function AnalysisView({
   const waiting = phase.kind === "uploading" || phase.kind === "active";
 
   return (
-    <section aria-label="Analysis" className="screen-enter flex min-h-0 flex-1 flex-col">
+    <section aria-label="Analysis" className="screen-enter flex min-h-0 flex-1 flex-col overflow-hidden">
       {waiting ? (
         <>
           <p role="status" className="sr-only">
@@ -180,7 +180,7 @@ export function AnalysisView({
         </p>
       ) : null}
       {phase.kind === "done" ? (
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] md:grid-rows-1">
+        <div className="grid h-0 min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-0 overflow-hidden md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] md:grid-rows-1">
           <section
             aria-label="Drawing layout"
             className="relative h-full min-h-0 min-w-0 overflow-hidden rounded-md border border-stone-200 bg-stone-50"

@@ -221,6 +221,21 @@ describe("composeReport", () => {
     assert.match(decoded(bytes), /Site note/);
   });
 
+  it("drops form-field borders from each cloned template page", async () => {
+    const files = [
+      "public/templates/Construction Monitoring Record - form - V2.0.pdf",
+      "public/templates/Construction Monitoring Record - form_2 - V2.0.pdf",
+    ];
+    for (const file of files) {
+      const bytes = await composeReport([{ bytes: new Uint8Array(readFileSync(file)) }], []);
+      const doc = await PDFDocument.load(bytes);
+      assert.doesNotMatch(decoded(bytes), /re B\*/);
+      for (const page of doc.getPages()) {
+        assert.equal(page.node.Annots(), undefined);
+      }
+    }
+  });
+
   it("stamps a URI annotation on linked textarea text", async () => {
     const bytes = await composeReport(
       [{ bytes: await blank(400, 200) }],

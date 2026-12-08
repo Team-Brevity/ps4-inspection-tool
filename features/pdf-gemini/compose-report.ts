@@ -1,6 +1,8 @@
 import {
+  PDFArray,
   PDFDocument,
   PDFName,
+  PDFRawStream,
   PDFString,
   StandardFonts,
   rgb,
@@ -312,9 +314,9 @@ export async function composeReport(
     } catch {
       throw new Error("Could not download this PDF.");
     }
-    stripAnnotations(src);
     const copied = await out.copyPages(src, src.getPageIndices());
     for (const page of copied) {
+      await stripTemplatePage(page);
       out.addPage(page);
       pages.push(page);
     }
@@ -343,10 +345,59 @@ export async function composeReport(
   return out.save();
 }
 
-function stripAnnotations(doc: PDFDocument) {
-  for (const page of doc.getPages()) {
-    page.node.delete(PDFName.of("Annots"));
+async function stripTemplatePage(page: PDFPage) {
+  page.node.delete(PDFName.of("Annots"));
+  const contents = page.node.Contents();
+  if (!contents) {
+    return;
   }
+  const parts = contents instanceof PDFArray ? contents.asArray() : [contents];
+  for (const part of parts) {
+    const stream = part instanceof PDFRawStream ? part : page.doc.context.lookup(part);
+    if (!(stream instanceof PDFRawStream)) {
+      continue;
+    }
+    const bytes = await plainContents(stream);
+    if (!bytes) {
+      continue;
+    }
+    const text = latin1(bytes);
+    if (!text.includes("re B*")) {
+      continue;
+    }
+    stream.updateContents(latin1Bytes(text.replaceAll("re B*", "re f*")));
+    stream.dict.delete(PDFName.of("Filter"));
+    stream.dict.delete(PDFName.of("DecodeParms"));
+  }
+}
+
+async function plainContents(stream: PDFRawStream): Promise<Uint8Array | null> {
+  const filter = stream.dict.lookup(PDFName.of("Filter"));
+  const raw = stream.getContents();
+  if (!filter) {
+    return raw;
+  }
+  if (filter !== PDFName.of("FlateDecode")) {
+    return null;
+  }
+  const body = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new Uint8Array(await new Response(body).arrayBuffer());
+}
+
+function latin1(bytes: Uint8Array): string {
+  let text = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    text += String.fromCharCode(bytes[index]);
+  }
+  return text;
+}
+
+function latin1Bytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index += 1) {
+    bytes[index] = text.charCodeAt(index) & 255;
+  }
+  return bytes;
 }
 
 async function loadFonts(doc: PDFDocument) {
@@ -433,15 +484,18 @@ async function drawImages(
     const captionHeight = image.caption ? Math.min(CAPTION_LINE_PX * scale, spot.height) : 0;
     try {
       const embedded = await embedPicture(doc, image.bytes);
-      const fitted = fitImage(
-        { width: embedded.width, height: embedded.height },
-        { width: spot.width, height: Math.max(0, spot.height - captionHeight) },
-      );
+      const full = { width: spot.width, height: Math.max(0, spot.height - captionHeight) };
+      const narrow = field.images.length >= 4;
+      const box = narrow ? { width: full.width * 0.75, height: full.height } : full;
+      const fitted = fitImage({ width: embedded.width, height: embedded.height }, box);
       if (fitted) {
+        const pad = narrow ? full.width * 0.125 : 0;
+        const width = narrow ? fitted.width * 1.4 : fitted.width;
+        const x = spot.x + pad + fitted.x - (width - fitted.width) / 2;
         page.drawImage(embedded, {
-          x: spot.x + fitted.x,
+          x,
           y: spot.y + captionHeight + fitted.y,
-          width: fitted.width,
+          width,
           height: fitted.height,
         });
       }

@@ -85,6 +85,24 @@ html {
   animation: screen-in 220ms var(--ease-out);
 }
 
+.pane-swap {
+  opacity: 1;
+  transition: opacity 200ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.frame-stage {
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 10rem;
+  max-height: 40rem;
+  overflow: hidden;
+}
+
 .fill-liquid {
   position: absolute;
   inset: 0 auto 0 0;

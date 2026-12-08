@@ -892,8 +892,8 @@ export function DrawingLayout({
   const pageCount = countPages(sheets);
 
   return (
-    <div ref={frameRef} className="absolute inset-0 flex min-h-0">
-      <div ref={viewRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div ref={frameRef} className="absolute inset-0">
+      <div ref={viewRef} className="absolute inset-0 right-[4.75rem] overflow-hidden">
       <TransformWrapper
         ref={transformRef}
         minScale={SNIP_MIN_SCALE}
@@ -916,7 +916,7 @@ export function DrawingLayout({
         }}
       >
         <TransformComponent
-          wrapperClass="h-full w-full"
+          wrapperClass="absolute inset-0 h-full w-full overflow-hidden"
           wrapperStyle={{ width: "100%", height: "100%" }}
           contentStyle={{ width: "fit-content", height: "fit-content" }}
         >
@@ -1082,6 +1082,7 @@ export function DrawingLayout({
                                   item={item}
                                   cell={cell}
                                   caption={caption}
+                                  stretch={items.length >= 4}
                                   onRemove={() => removePlaced(widget.key, item.id)}
                                 />
                               );
@@ -1271,7 +1272,7 @@ export function DrawingLayout({
       </div>
       <nav
         aria-label="Pages"
-        className="flex min-h-0 w-[4.75rem] shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain border-l border-line bg-canvas p-1"
+        className="absolute inset-y-0 right-0 flex w-[4.75rem] flex-col gap-2 overflow-y-auto overscroll-contain border-l border-line bg-canvas p-1"
       >
         {pageCount === 0 ? (
           <p className="text-xs text-muted">Loading pages.</p>
@@ -1388,11 +1389,13 @@ function PlacedImage({
   item,
   cell,
   caption,
+  stretch,
   onRemove,
 }: {
   item: Placed;
   cell: ImageCell;
   caption: string | null;
+  stretch: boolean;
   onRemove: () => void;
 }) {
   return (
@@ -1409,7 +1412,15 @@ function PlacedImage({
         {item.url ? (
           // Blob URLs cannot go through the image optimizer.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={item.url} alt={item.alt} className="h-full w-full object-contain" />
+          <img
+            src={item.url}
+            alt={item.alt}
+            className={
+              stretch
+                ? "absolute top-0 left-[12.5%] h-full w-3/4 origin-center scale-x-[1.4] object-contain"
+                : "h-full w-full object-contain"
+            }
+          />
         ) : (
           <p className="flex h-full items-center justify-center text-xs text-stone-500">
             Capturing…

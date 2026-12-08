@@ -43,7 +43,7 @@ type LocalImage = {
 };
 
 const sideClass =
-  "flex min-h-0 min-w-0 flex-col gap-2 overflow-auto rounded-md border border-stone-200 bg-white p-3";
+  "flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-md border border-stone-200 bg-white p-3";
 
 type HeldQueue = {
   video: Blob;
@@ -60,6 +60,8 @@ type CaptureRequest =
 
 const ANCHOR_ID = "anchor";
 const NO_FRAMES: ManualFrame[] = [];
+
+type OpenView = { kind: "reason"; key: string } | { kind: "shot"; id: string };
 
 const arrowClass =
   "flex h-8 w-8 items-center justify-center rounded-md border border-stone-300 bg-white text-lg leading-none text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-40";
@@ -290,6 +292,7 @@ export function AnalysisFindings({
       <section aria-label="Components" className={sideClass}>
         {selected ? (
           <UnitPane
+            key={selected.id}
             component={selected}
             drawings={drawings}
             frames={frames}
@@ -302,11 +305,11 @@ export function AnalysisFindings({
             }
           />
         ) : parsed.kind === "raw" ? (
-          <pre className="overflow-auto whitespace-pre-wrap rounded-md border border-stone-200 bg-stone-50 p-4 text-sm text-stone-900">
+          <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded-md border border-stone-200 bg-stone-50 p-4 text-sm text-stone-900">
             {parsed.text}
           </pre>
         ) : (
-          <>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
             <div className="flex flex-col gap-2">
               <div className="flex gap-2">
                 <button
@@ -378,7 +381,7 @@ export function AnalysisFindings({
             </div>
             <ComponentDetails details={details} />
             <AddedImages images={localImages} />
-          </>
+          </div>
         )}
       </section>
       {capture && video
@@ -446,18 +449,54 @@ function UnitPane({
   const matches = drawingsFor(drawings, component.id);
   const linked = shotsForComponent(sharedShots, component.id);
   const entries = unitEntries(component.reasons, linked);
+  const [open, setOpen] = useState<OpenView | null>(null);
+  const openEntry = open ? (entries.find((entry) => entryMatches(open, component.id, entry)) ?? null) : null;
+
+  function renderEntry(entry: (typeof entries)[number], focused: boolean) {
+    if (entry.kind === "shot") {
+      return (
+        <ShotBox
+          key={entry.shot.id}
+          shot={entry.shot}
+          open={focused}
+          onToggle={() => setOpen(focused ? null : { kind: "shot", id: entry.shot.id })}
+        />
+      );
+    }
+    const reason = component.reasons[entry.index];
+    const key = reasonKey(component.id, entry.index);
+    return (
+      <ReasonBox
+        key={key}
+        reason={reason}
+        frames={frames}
+        video={video}
+        manual={manualByReason[key] ?? NO_FRAMES}
+        open={focused}
+        onToggle={() => setOpen(focused ? null : { kind: "reason", key })}
+        onCapture={() => onCaptureReason(key, reason.seconds)}
+      />
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-4">
-      <button type="button" onClick={onBack} aria-label="Back to components" className={actionClass}>
+    <div
+      className={
+        openEntry
+          ? "flex min-h-0 flex-1 flex-col gap-4 overflow-hidden"
+          : "flex min-h-0 flex-1 flex-col gap-4 overflow-auto"
+      }
+    >
+      <button type="button" onClick={onBack} aria-label="Back to components" className={`${actionClass} shrink-0`}>
         Back
       </button>
-      <div className="flex flex-col gap-4">
-        <h3 className="text-sm font-medium text-stone-900">{component.id}</h3>
-          {matches.length === 0 ? (
-            <p className="text-sm text-stone-600">No drawing for this component.</p>
-          ) : (
-            matches.map((drawing) => (
+      <div className={openEntry ? "flex min-h-0 flex-1 flex-col gap-4" : "flex flex-col gap-4"}>
+        <h3 className="shrink-0 text-sm font-medium text-stone-900">{component.id}</h3>
+        {matches.length === 0 ? (
+          <p className="shrink-0 text-sm text-stone-600">No drawing for this component.</p>
+        ) : (
+          <div className={openEntry ? "flex max-h-36 shrink-0 flex-col gap-2 overflow-auto" : "contents"}>
+            {matches.map((drawing) => (
               // Blob URLs cannot go through the image optimizer.
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -476,34 +515,28 @@ function UnitPane({
                 }
                 className="w-full cursor-grab rounded-md border border-stone-200 bg-white object-contain"
               />
-            ))
-          )}
-          {entries.length === 0 ? (
-            <p className="text-sm text-stone-600">No observations.</p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {entries.map((entry) => {
-                if (entry.kind === "shot") {
-                  return <ShotBox key={entry.shot.id} shot={entry.shot} />;
-                }
-                const reason = component.reasons[entry.index];
-                const key = reasonKey(component.id, entry.index);
-                return (
-                  <ReasonBox
-                    key={key}
-                    reason={reason}
-                    frames={frames}
-                    video={video}
-                    manual={manualByReason[key] ?? NO_FRAMES}
-                    onCapture={() => onCaptureReason(key, reason.seconds)}
-                  />
-                );
-              })}
-            </div>
-          )}
+            ))}
+          </div>
+        )}
+        {entries.length === 0 ? (
+          <p className="text-sm text-stone-600">No observations.</p>
+        ) : openEntry ? (
+          <div className="pane-swap flex min-h-0 flex-1 flex-col">{renderEntry(openEntry, true)}</div>
+        ) : (
+          <div className="pane-swap flex flex-col gap-2">
+            {entries.map((entry) => renderEntry(entry, false))}
+          </div>
+        )}
       </div>
     </div>
   );
+}
+
+function entryMatches(open: OpenView, componentId: string, entry: ReturnType<typeof unitEntries>[number]): boolean {
+  if (open.kind === "shot") {
+    return entry.kind === "shot" && entry.shot.id === open.id;
+  }
+  return entry.kind === "reason" && reasonKey(componentId, entry.index) === open.key;
 }
 
 function ComponentDetails({ details }: { details: readonly ShownImage[] }) {
@@ -602,18 +635,31 @@ function AddedImages({ images }: { images: readonly LocalImage[] }) {
   );
 }
 
-function ShotBox({ shot }: { shot: SharedShot }) {
+function ShotBox({
+  shot,
+  open,
+  onToggle,
+}: {
+  shot: SharedShot;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const panelId = useId();
-  const [open, setOpen] = useState(false);
 
   return (
-    <div className="rounded-md border border-stone-200 bg-white">
+    <div
+      className={
+        open
+          ? "flex min-h-0 flex-1 flex-col rounded-md border border-stone-200 bg-white"
+          : "rounded-md border border-stone-200 bg-white"
+      }
+    >
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((value) => !value)}
-        className={buttonClass}
+        onClick={onToggle}
+        className={`${buttonClass} shrink-0`}
       >
         <span className="flex min-w-0 flex-col items-start gap-1">
           <span>{shot.title}</span>
@@ -622,23 +668,25 @@ function ShotBox({ shot }: { shot: SharedShot }) {
         <span className="shrink-0 text-xs text-stone-600">{open ? "Hide" : "Show"}</span>
       </button>
       {open ? (
-        <div id={panelId} className="border-t border-stone-200 p-2">
-          {/* Blob URLs cannot go through the image optimizer. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={shot.url}
-            alt={shot.title}
-            draggable
-            onDragStart={(event) =>
-              dragStart(event, {
-                kind: "frame",
-                seconds: shot.seconds,
-                alt: shot.title,
-                previewUrl: shot.url,
-              })
-            }
-            className="w-full cursor-grab rounded-md object-contain"
-          />
+        <div id={panelId} className="flex min-h-0 flex-1 flex-col border-t border-stone-200 p-2">
+          <div className="frame-stage">
+            {/* Blob URLs cannot go through the image optimizer. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={shot.url}
+              alt={shot.title}
+              draggable
+              onDragStart={(event) =>
+                dragStart(event, {
+                  kind: "frame",
+                  seconds: shot.seconds,
+                  alt: shot.title,
+                  previewUrl: shot.url,
+                })
+              }
+              className="absolute inset-0 h-full w-full cursor-grab rounded-md object-contain"
+            />
+          </div>
         </div>
       ) : null}
     </div>
@@ -650,33 +698,35 @@ function ReasonBox({
   frames,
   video,
   manual,
+  open,
+  onToggle,
   onCapture,
 }: {
   reason: AnalysisReason;
   frames: FrameApi;
   video: Blob | null;
   manual: readonly ManualFrame[];
+  open: boolean;
+  onToggle: () => void;
   onCapture: () => void;
 }) {
   const panelId = useId();
-  const [open, setOpen] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
-
-  function toggle() {
-    if (!open) {
-      setPreview(frames.cached(reason.seconds));
-    }
-    setOpen((value) => !value);
-  }
+  const preview = open ? frames.cached(reason.seconds) : null;
 
   return (
-    <div className="rounded-md border border-stone-200 bg-white">
+    <div
+      className={
+        open
+          ? "flex min-h-0 flex-1 flex-col rounded-md border border-stone-200 bg-white"
+          : "rounded-md border border-stone-200 bg-white"
+      }
+    >
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={toggle}
-        className={buttonClass}
+        onClick={onToggle}
+        className={`${buttonClass} shrink-0`}
       >
         <span className="flex min-w-0 flex-col items-start gap-1">
           <span>{reason.reason}</span>
@@ -690,9 +740,9 @@ function ReasonBox({
         <span className="shrink-0 text-xs text-stone-600">{open ? "Hide" : "Show"}</span>
       </button>
       {open ? (
-        <div id={panelId} className="flex flex-col gap-2 border-t border-stone-200 p-2">
+        <div id={panelId} className="flex min-h-0 flex-1 flex-col gap-2 border-t border-stone-200 p-2">
           {video ? (
-            <button type="button" onClick={onCapture} className={actionClass}>
+            <button type="button" onClick={onCapture} className={`${actionClass} shrink-0`}>
               Capture
             </button>
           ) : null}
@@ -853,8 +903,8 @@ function ReasonFrame({
   const atStart = selectedIndex <= 0;
   const atEnd = selectedIndex >= slides.length - 1;
   return (
-    <div className="flex flex-col gap-2">
-      <div className="relative h-52 overflow-hidden [perspective:800px]">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="frame-stage [perspective:800px] [transform-style:preserve-3d]">
         {slides.map((slide, index) => {
           const offset = index - selectedIndex;
           if (Math.abs(offset) > 1) {
@@ -862,12 +912,7 @@ function ReasonFrame({
           }
           const slideLabel =
             slide.role === "anchor" ? timestamp : formatFrameTime(slide.seconds);
-          const pose =
-            offset === 0
-              ? "translate(-50%, -50%) scale(1)"
-              : offset < 0
-                ? "translateY(-50%) scale(0.72) rotateY(18deg)"
-                : "translateY(-50%) scale(0.72) rotateY(-18deg)";
+          const pose = framePose(offset);
           return (
             // Blob URLs cannot go through the image optimizer.
             // eslint-disable-next-line @next/next/no-img-element
@@ -905,21 +950,20 @@ function ReasonFrame({
               }
               style={{
                 transform: pose,
-                opacity: offset === 0 ? 1 : 0.78,
-                width: offset === 0 ? "92%" : "34%",
-                left: offset === 0 ? "50%" : offset < 0 ? "0%" : "auto",
-                right: offset > 0 ? "0%" : "auto",
-                transformOrigin: offset < 0 ? "left center" : offset > 0 ? "right center" : "center",
+                opacity: offset === 0 ? 1 : 0.86,
+                zIndex: offset === 0 ? 2 : 1,
               }}
-              className={`absolute top-1/2 max-h-full rounded-md object-contain select-none transition-[transform,opacity] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none ${
-                offset === 0 ? "z-20 cursor-grab touch-none" : "z-10 cursor-pointer"
+              className={`absolute top-1/2 left-1/2 origin-center rounded-md object-contain select-none transition-[transform,opacity] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none ${
+                offset === 0
+                  ? "h-full w-full max-h-full max-w-full cursor-grab touch-none"
+                  : "h-[58%] w-[58%] max-h-[58%] max-w-[58%] cursor-pointer"
               }`}
             />
           );
         })}
       </div>
       {slides.length > 1 ? (
-        <div className="flex justify-center gap-2">
+        <div className="flex shrink-0 justify-center gap-2">
           <button
             type="button"
             aria-label="Earlier frame"
@@ -940,7 +984,7 @@ function ReasonFrame({
           </button>
         </div>
       ) : null}
-      <p aria-live="polite" className="text-center text-xs text-stone-600">
+      <p aria-live="polite" className="shrink-0 text-center text-xs text-stone-600">
         {label}
       </p>
       {neighbors === null && !aroundError ? (
@@ -955,6 +999,14 @@ function ReasonFrame({
       ) : null}
     </div>
   );
+}
+
+function framePose(offset: number): string {
+  const x = offset === 0 ? -50 : offset < 0 ? -96 : -4;
+  const z = offset === 0 ? 20 : -40;
+  const turn = offset < 0 ? 32 : offset > 0 ? -32 : 0;
+  const scale = offset === 0 ? 1 : 0.55;
+  return `translate(${x}%, -50%) translateZ(${z}px) rotateY(${turn}deg) scale(${scale})`;
 }
 
 function dragStart(event: DragEvent<HTMLImageElement>, drag: ImageDrag) {
