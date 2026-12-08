@@ -125,6 +125,26 @@ describe("sendBlobToUploadUrl", () => {
       `upload, finalize:${UPLOAD_CHUNK_BYTES}:1`,
     ]);
   });
+
+  it("reports accepted bytes after each chunk", async () => {
+    const ratios: number[] = [];
+    const blob = new Blob([new Uint8Array(UPLOAD_CHUNK_BYTES + 1)]);
+    await sendBlobToUploadUrl(blob, uploadUrl, "video/mp4", {
+      sleep: async () => {},
+      onProgress: (ratio) => {
+        ratios.push(ratio);
+      },
+      fetch: async (_input, init) => {
+        const headers = new Headers(init?.headers);
+        const final = headers.get("x-goog-upload-command") === "upload, finalize";
+        return new Response(final ? JSON.stringify(fileBody) : "", {
+          status: 200,
+          headers: { "x-goog-upload-status": final ? "final" : "active" },
+        });
+      },
+    });
+    assert.deepEqual(ratios, [UPLOAD_CHUNK_BYTES / blob.size, 1]);
+  });
 });
 
 function byteLength(body: BodyInit | null | undefined): number {

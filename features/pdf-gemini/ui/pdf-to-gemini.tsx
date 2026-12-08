@@ -24,10 +24,8 @@ type Phase = "idle" | "sending" | "ready" | "error";
 type PdfToGeminiProps = {
   videoReady: boolean;
   cached: CapturedExtraction | null;
-  uploadError: string | null;
   onCaptured: (captured: CapturedExtraction) => void;
   onAttachmentsChanged: () => void;
-  onBeginUpload: () => void;
   // REMOVE before publishing. APP_ENV=test skips Gemini and opens analysis.
   skipSend?: boolean;
 };
@@ -43,10 +41,8 @@ const EMPTY_CAPTURE: CapturedExtraction = {
 export function PdfToGemini({
   videoReady,
   cached,
-  uploadError,
   onCaptured,
   onAttachmentsChanged,
-  onBeginUpload,
   skipSend = false,
 }: PdfToGeminiProps) {
   const [files, setFiles] = useState<File[]>([]);
@@ -97,7 +93,6 @@ export function PdfToGemini({
       setPhase("ready");
       return;
     }
-    onBeginUpload();
     if (cached) {
       onCaptured(cached);
       setPhase("ready");
@@ -240,11 +235,6 @@ export function PdfToGemini({
       >
         {phase === "sending" ? "Analyzing..." : "Analyze PDF"}
       </button>
-      {uploadError ? (
-        <p role="alert" className="text-sm text-danger">
-          {uploadError}
-        </p>
-      ) : null}
       {status ? (
         <p
           role={phase === "error" ? "alert" : "status"}

@@ -42,7 +42,9 @@ export function InspectionPanels({
   const [videoReady, setVideoReady] = useState(false);
   const [readyVideo, setReadyVideo] = useState<ReadyVideo | null>(null);
   const [upload, setUpload] = useState<VideoUploadRef | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadFailure, setUploadFailure] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [captured, setCaptured] = useState<CapturedExtraction | null>(null);
   const [cached, setCached] = useState<CapturedExtraction | null>(null);
   const [savedAnalysis, setSavedAnalysis] = useState<SavedAnalysis | null>(null);
@@ -65,9 +67,7 @@ export function InspectionPanels({
 
   async function reportDelete(name: string) {
     const message = await deleteRemote(name);
-    if (message) {
-      setUploadError(message);
-    }
+    setDeleteError(message);
   }
 
   function handleVideo(next: VideoSelection) {
@@ -77,6 +77,9 @@ export function InspectionPanels({
       uploadAbort.current = null;
       uploading.current = false;
       videoId.current = next.id;
+      setUploadProgress(null);
+      uploadFailed.current = false;
+      setUploadFailure(null);
     }
     const decision = onVideoIdentityChange(uploadState.current, next.id);
     if (decision.deleteName) {
@@ -88,12 +91,19 @@ export function InspectionPanels({
         : decision.ref;
     uploadState.current = ref;
     setUpload(ref);
-    setReadyVideo(next.status === "ready" ? next : null);
+    const ready = next.status === "ready" ? next : null;
+    readyState.current = ready;
+    setReadyVideo(ready);
+    if (ready) {
+      beginUpload();
+    }
   }
 
   function beginUpload() {
-    uploadFailed.current = false;
-    setUploadError(null);
+    // REMOVE before publishing. APP_ENV=test does not upload the video.
+    if (mockAnalysis !== null) {
+      return;
+    }
     const video = readyState.current;
     if (
       !video ||
@@ -102,12 +112,26 @@ export function InspectionPanels({
     ) {
       return;
     }
+    uploadFailed.current = false;
+    setUploadFailure(null);
+    setUploadProgress(0);
     const generation = uploadGeneration.current;
     const controller = new AbortController();
     uploadAbort.current = controller;
     uploading.current = true;
     void runVideoUpload(
-      () => uploadInspectionVideo(video.blob, video.mimeType, controller.signal),
+      () =>
+        uploadInspectionVideo(
+          video.blob,
+          video.mimeType,
+          controller.signal,
+          (ratio) => {
+            if (generation !== uploadGeneration.current) {
+              return;
+            }
+            setUploadProgress(ratio);
+          },
+        ),
       {
         isCancelled: () => generation !== uploadGeneration.current,
         deleteFile: async (name) => {
@@ -117,6 +141,9 @@ export function InspectionPanels({
     )
       .then((result) => {
         if (generation !== uploadGeneration.current) {
+          if (result.ok) {
+            void reportDelete(result.file.name);
+          }
           return;
         }
         uploading.current = false;
@@ -127,13 +154,16 @@ export function InspectionPanels({
           failUpload();
           return;
         }
-        setUpload({
+        setUploadProgress(null);
+        const stored = {
           videoId: video.id,
           name: result.file.name,
           uri: result.file.uri,
           mimeType: result.file.mimeType,
           isBlurry: video.isBlurry,
-        });
+        };
+        uploadState.current = stored;
+        setUpload(stored);
       })
       .catch(() => {
         if (generation !== uploadGeneration.current) {
@@ -146,7 +176,8 @@ export function InspectionPanels({
 
   function failUpload() {
     uploadFailed.current = true;
-    setUploadError("The video failed.");
+    setUploadProgress(null);
+    setUploadFailure("The video failed.");
     setAnalysing(false);
     setCaptured(clearResults());
   }
@@ -225,19 +256,24 @@ export function InspectionPanels({
           <h2 className="text-lg font-semibold tracking-tight">
             Inspection video
           </h2>
-          <VideoAudioCleanup onReady={setVideoReady} onVideo={handleVideo} />
+          <VideoAudioCleanup
+            onReady={setVideoReady}
+            onVideo={handleVideo}
+            uploadProgress={uploadProgress}
+            uploadFailure={uploadFailure}
+            deleteError={deleteError}
+            onRetryUpload={beginUpload}
+          />
         </section>
         <section className={panelClass}>
           <h2 className="text-lg font-semibold tracking-tight">
             Drawings PDF
           </h2>
           <PdfToGemini
-            videoReady={videoReady}
+            videoReady={videoReady && uploadFailure === null}
             cached={cached}
-            uploadError={uploadError}
             onCaptured={store}
             onAttachmentsChanged={() => setCached(null)}
-            onBeginUpload={beginUpload}
             skipSend={mockAnalysis !== null}
           />
         </section>

@@ -68,7 +68,12 @@ async function run(blob: Blob, mimeType: string, signal: AbortSignal) {
       response.status || 502,
     );
   }
-  return sendBlobToUploadUrl(blob, record.uploadUrl, mimeType, { signal });
+  return sendBlobToUploadUrl(blob, record.uploadUrl, mimeType, {
+    signal,
+    onProgress: (ratio) => {
+      scope.postMessage({ type: "progress", ratio });
+    },
+  });
 }
 
 function isAbort(caught: unknown): boolean {

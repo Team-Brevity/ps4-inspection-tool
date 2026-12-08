@@ -11,6 +11,7 @@ import { videoIdentity } from "@/features/pdf-gemini/video-upload";
 import { AttachmentBox } from "./attachment-box";
 import { ProcessedView } from "./processed-view";
 import { ProcessStatus } from "./process-status";
+import { UploadMeter, UploadRetry } from "./upload-status";
 
 type Phase = "idle" | "processing" | "ready" | "error";
 
@@ -27,9 +28,20 @@ export type VideoSelection =
 type VideoAudioCleanupProps = {
   onReady: (ready: boolean) => void;
   onVideo: (video: VideoSelection) => void;
+  uploadProgress: number | null;
+  uploadFailure: string | null;
+  deleteError: string | null;
+  onRetryUpload: () => void;
 };
 
-export function VideoAudioCleanup({ onReady, onVideo }: VideoAudioCleanupProps) {
+export function VideoAudioCleanup({
+  onReady,
+  onVideo,
+  uploadProgress,
+  uploadFailure,
+  deleteError,
+  onRetryUpload,
+}: VideoAudioCleanupProps) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +140,17 @@ export function VideoAudioCleanup({ onReady, onVideo }: VideoAudioCleanupProps) 
       />
       <ProcessStatus phase={phase} error={error} />
       {processedUrl ? <ProcessedView url={processedUrl} /> : null}
+      {processedUrl && uploadProgress !== null ? (
+        <UploadMeter progress={uploadProgress} />
+      ) : null}
+      {processedUrl && uploadFailure ? (
+        <UploadRetry message={uploadFailure} onRetry={onRetryUpload} />
+      ) : null}
+      {deleteError ? (
+        <p role="alert" className="mx-auto w-full max-w-sm text-sm text-danger">
+          {deleteError}
+        </p>
+      ) : null}
     </div>
   );
 }

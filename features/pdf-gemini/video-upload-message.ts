@@ -23,4 +23,12 @@ export type VideoUploadFailure = {
   error: string;
 };
 
-export type VideoUploadResponse = VideoUploadSuccess | VideoUploadFailure;
+export type VideoUploadProgress = {
+  type: "progress";
+  ratio: number;
+};
+
+export type VideoUploadResponse =
+  | VideoUploadSuccess
+  | VideoUploadFailure
+  | VideoUploadProgress;

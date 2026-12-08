@@ -141,6 +141,20 @@ html {
   }
 }
 
+.upload-meter {
+  opacity: 1;
+  transition: opacity 200ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.upload-meter-fill {
+  transform-origin: left center;
+  transition: transform 200ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   button:not(:disabled),
   button:not(:disabled):active {
@@ -158,6 +172,11 @@ html {
 
   .fill-liquid::after {
     animation: none;
+  }
+
+  .upload-meter,
+  .upload-meter-fill {
+    transition: none;
   }
 }
 

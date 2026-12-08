@@ -30,6 +30,7 @@ type SendDeps = {
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
+  onProgress?: (ratio: number) => void;
 };
 
 export function requireUploadSize(value: unknown): number {
@@ -143,13 +144,16 @@ export async function sendBlobToUploadUrl(
         throw new UploadRejected("Could not upload this video.", 502);
       }
       const payload: unknown = await response.json().catch(() => null);
-      return readUploadedVideo(payload, mimeType);
+      const uploaded = readUploadedVideo(payload, mimeType);
+      deps.onProgress?.(1);
+      return uploaded;
     }
     if (status !== "active") {
       throw new UploadRejected("Could not upload this video.", 502);
     }
     await response.arrayBuffer().catch(() => undefined);
     offset = end;
+    deps.onProgress?.(offset / blob.size);
   }
   throw new UploadRejected("Could not upload this video.", 502);
 }
