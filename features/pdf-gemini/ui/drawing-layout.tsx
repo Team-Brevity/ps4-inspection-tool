@@ -21,6 +21,8 @@ import { loadPdfDocument } from "../render-extraction";
 import { renderFullCrop } from "../render-full-crop";
 import { SNIP_MAX_SCALE, SNIP_MIN_SCALE } from "../snip-box";
 import { composeReport, type ReportField, type ReportImage } from "../compose-report";
+import { dropPageKeys, valuesOnPage } from "../drop-page-keys";
+import { removePdfPage } from "../remove-pdf-page";
 import {
   CHECK_COLORS,
   IMAGE_DRAG_TYPE,
@@ -55,6 +57,7 @@ const DOWNLOAD_NAME = "Construction Monitoring Record.pdf";
 type ViewTool = "arrow" | "zoom";
 
 const PAGE_GAP = 12;
+const FORM_PAGE_COUNT = 3;
 
 type Sheet = {
   id: string;
@@ -126,6 +129,7 @@ export function DrawingLayout({
   const urls = useRef(new Set<string>());
   const mounted = useRef(true);
   const addingRef = useRef(false);
+  const deletingRef = useRef(false);
   const exportingRef = useRef(false);
   const styleSnapshot = useRef<Record<string, TextStyle>>({});
   const [sheets, setSheets] = useState<Sheet[]>([]);
@@ -135,6 +139,8 @@ export function DrawingLayout({
   const [pageError, setPageError] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [textByKey, setTextByKey] = useState<Record<string, TextEntry>>({});
@@ -148,9 +154,12 @@ export function DrawingLayout({
   const [page, setPage] = useState(1);
   const [thumbs, setThumbs] = useState<Array<string | null>>([]);
   const jumpTo = useRef<number | null>(null);
+  const jumpCount = useRef<number | null>(null);
+  const imagesRef = useRef<Record<string, Placed[]>>({});
   const [layoutTick, setLayoutTick] = useState(0);
   const [barPos, setBarPos] = useState({ top: 8, left: 8 });
   const [markSlot, setMarkSlot] = useState<HTMLElement | null>(null);
+  imagesRef.current = imagesByKey;
 
   useEffect(() => {
     const held = urls.current;
@@ -305,8 +314,10 @@ export function DrawingLayout({
       return;
     }
     const target = jumpTo.current;
-    if (target !== null && target <= count) {
+    const expected = jumpCount.current;
+    if (target !== null && (expected === null || count === expected) && target <= count) {
       jumpTo.current = null;
+      jumpCount.current = null;
       const api = transformRef.current;
       if (api) {
         let y = 0;
@@ -726,7 +737,7 @@ export function DrawingLayout({
   }
 
   async function addPage() {
-    if (addingRef.current) {
+    if (addingRef.current || deletingRef.current) {
       return;
     }
     addingRef.current = true;
@@ -744,7 +755,9 @@ export function DrawingLayout({
       if (!mounted.current) {
         return;
       }
+      const nextCount = countPages(sheets) + count;
       jumpTo.current = countPages(sheets) + 1;
+      jumpCount.current = nextCount;
       setSheets((current) => [
         ...current,
         { id: crypto.randomUUID(), bytes: data, pageCount: count },
@@ -758,6 +771,71 @@ export function DrawingLayout({
       addingRef.current = false;
       if (mounted.current) {
         setAdding(false);
+      }
+    }
+  }
+
+  async function deletePage() {
+    if (deletingRef.current || addingRef.current || !ready) {
+      return;
+    }
+    const list = sheets;
+    const located = locatePage(list, page - 1);
+    if (!located || page <= FORM_PAGE_COUNT || countPages(list) <= FORM_PAGE_COUNT) {
+      return;
+    }
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError(null);
+    const { sheet, pageIndex } = located;
+    try {
+      let pages: Sheet[];
+      if (sheet.pageCount < 2) {
+        pages = list.filter((item) => item.id !== sheet.id);
+      } else {
+        const trimmed = await removePdfPage(sheet.bytes, pageIndex);
+        if (!mounted.current) {
+          return;
+        }
+        pages = list.map((item) =>
+          item.id === sheet.id
+            ? { ...item, bytes: trimmed.bytes, pageCount: trimmed.pageCount }
+            : item,
+        );
+      }
+      if (!mounted.current) {
+        return;
+      }
+      const nextCount = countPages(pages);
+      const target = Math.min(page, nextCount);
+      jumpTo.current = target;
+      jumpCount.current = nextCount;
+      for (const items of valuesOnPage(imagesRef.current, sheet.id, pageIndex)) {
+        for (const item of items) {
+          if (item.url) {
+            forget(item.url);
+          }
+        }
+      }
+      styleSnapshot.current = dropPageKeys(styleSnapshot.current, sheet.id, pageIndex);
+      focusRef.current?.blur();
+      focusRef.current = null;
+      setFocused(null);
+      setSizeDraft(null);
+      setTextByKey((current) => dropPageKeys(current, sheet.id, pageIndex));
+      setChecksByKey((current) => dropPageKeys(current, sheet.id, pageIndex));
+      setImagesByKey((current) => dropPageKeys(current, sheet.id, pageIndex));
+      setPage(target);
+      setSheets(pages);
+    } catch (caught: unknown) {
+      if (!mounted.current) {
+        return;
+      }
+      setDeleteError(shownError(caught, "Could not delete this page."));
+    } finally {
+      deletingRef.current = false;
+      if (mounted.current) {
+        setDeleting(false);
       }
     }
   }
@@ -890,6 +968,12 @@ export function DrawingLayout({
   }
 
   const pageCount = countPages(sheets);
+  const canDeletePage = page > FORM_PAGE_COUNT && pageCount > FORM_PAGE_COUNT;
+  const deleteLabel = deleting
+    ? "Deleting page"
+    : canDeletePage
+      ? `Delete page ${page}`
+      : "Pages 1–3 stay";
 
   return (
     <div ref={frameRef} className="absolute inset-0">
@@ -1126,10 +1210,20 @@ export function DrawingLayout({
             aria-label={adding ? "Adding page" : "Add page"}
             title={adding ? "Adding page" : "Add page"}
             onClick={() => void addPage()}
-            disabled={adding || !ready}
+            disabled={adding || deleting || !ready}
             className={toolIdle}
           >
             <AddPageIcon />
+          </button>
+          <button
+            type="button"
+            aria-label={deleteLabel}
+            title={deleteLabel}
+            onClick={() => void deletePage()}
+            disabled={deleting || adding || !ready || !canDeletePage}
+            className={toolIdle}
+          >
+            <DeletePageIcon />
           </button>
           <button
             type="button"
@@ -1259,6 +1353,11 @@ export function DrawingLayout({
           {addError}
         </p>
       ) : null}
+      {deleteError ? (
+        <p role="alert" className="absolute right-2 bottom-16 left-2 z-20 text-sm text-red-700">
+          {deleteError}
+        </p>
+      ) : null}
       {exportError ? (
         <p role="alert" className="absolute top-2 right-2 left-2 z-20 text-sm text-red-700">
           {exportError}
@@ -1370,6 +1469,16 @@ function AddPageIcon() {
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
       <path d="M14 2v6h6" />
       <path d="M12 18v-6" />
+      <path d="M9 15h6" />
+    </ToolSvg>
+  );
+}
+
+function DeletePageIcon() {
+  return (
+    <ToolSvg>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
       <path d="M9 15h6" />
     </ToolSvg>
   );

@@ -223,7 +223,11 @@ export function InspectionPanels({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div
+      className={`flex flex-col gap-4 ${
+        screen.screen === "results" ? "" : "min-h-0 flex-1"
+      }`}
+    >
       {screen.screen === "analysis" ? (
         <div className="flex items-center justify-between">
           <button

@@ -6,6 +6,7 @@ import { shownError } from "../readable-error";
 import { captureForComponent } from "../component-remake";
 import type { CapturedExtraction } from "../render-extraction";
 import type { VideoUploadRef } from "../video-upload";
+import { PDF_REVEAL_MS, analysisChrome } from "../analysis-layout";
 import { AnalysisFindings, useAnalysisFrames } from "./analysis-findings";
 import { DrawingLayout } from "./drawing-layout";
 
@@ -45,9 +46,15 @@ export function AnalysisView({
         : { kind: "uploading" },
   );
   const frames = useAnalysisFrames(video);
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   useEffect(() => {
     return () => remakeAbort.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setElapsedMs(PDF_REVEAL_MS), PDF_REVEAL_MS);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -162,31 +169,39 @@ export function AnalysisView({
     );
   }
 
-  const waiting = phase.kind === "uploading" || phase.kind === "active";
+  const chrome = analysisChrome(phase.kind, elapsedMs);
+  const showDrawing = chrome === "drawing" || chrome === "report";
 
   return (
     <section aria-label="Analysis" className="screen-enter flex min-h-0 flex-1 flex-col overflow-hidden">
-      {waiting ? (
-        <>
-          <p role="status" className="sr-only">
-            {phase.kind === "uploading" ? "Uploading video…" : "Analysing video…"}
-          </p>
-          <AnalysisSkeleton />
-        </>
+      {chrome === "skeleton" || chrome === "drawing" ? (
+        <p role="status" className="sr-only">
+          {phase.kind === "uploading" ? "Uploading video…" : "Analysing video…"}
+        </p>
       ) : null}
-      {phase.kind === "error" ? (
+      {chrome === "error" && phase.kind === "error" ? (
         <p role="alert" className="text-sm text-red-700">
           {phase.message}
         </p>
       ) : null}
-      {phase.kind === "done" ? (
+      {chrome !== "error" ? (
         <div className="grid h-0 min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-0 overflow-hidden md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] md:grid-rows-1">
-          <section
-            aria-label="Drawing layout"
-            className="relative h-full min-h-0 min-w-0 overflow-hidden rounded-md border border-stone-200 bg-stone-50"
-          >
-            <DrawingLayout captured={captured} captureFrame={video ? frames.captureFull : null} />
-          </section>
+          {showDrawing ? (
+            <section
+              aria-label="Drawing layout"
+              className={`relative h-full min-h-0 min-w-0 overflow-hidden rounded-md border border-stone-200 bg-stone-50${
+                chrome === "drawing" ? " pane-swap" : ""
+              }`}
+            >
+              <DrawingLayout captured={captured} captureFrame={video ? frames.captureFull : null} />
+            </section>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="h-full min-h-0 animate-pulse rounded-md border border-stone-200 bg-stone-200"
+            />
+          )}
+          {chrome === "report" && phase.kind === "done" ? (
             <AnalysisFindings
               text={phase.text}
               video={video}
@@ -195,29 +210,30 @@ export function AnalysisView({
               canRemake={upload !== null}
               onRemake={remakeComponent}
               onAnalysis={applyAnalysis}
+              fadeIn={elapsedMs >= PDF_REVEAL_MS}
             />
+          ) : (
+            <FindingsSkeleton />
+          )}
         </div>
       ) : null}
     </section>
   );
 }
 
-function AnalysisSkeleton() {
+function FindingsSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] md:grid-rows-1"
+      className="flex h-full min-h-0 flex-col gap-3 overflow-hidden rounded-md border border-stone-200 bg-white p-3"
     >
-      <div className="h-full min-h-0 animate-pulse rounded-md border border-stone-200 bg-stone-200" />
-      <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden rounded-md border border-stone-200 bg-white p-3">
-        <div className="h-4 w-2/3 animate-pulse rounded bg-stone-200" />
-        <div className="h-24 animate-pulse rounded-md bg-stone-200" />
-        <div className="h-4 w-1/2 animate-pulse rounded bg-stone-200" />
-        <div className="h-3 w-full animate-pulse rounded bg-stone-100" />
-        <div className="h-3 w-5/6 animate-pulse rounded bg-stone-100" />
-        <div className="h-16 animate-pulse rounded-md bg-stone-200" />
-        <div className="h-3 w-4/5 animate-pulse rounded bg-stone-100" />
-      </div>
+      <div className="h-4 w-2/3 animate-pulse rounded bg-stone-200" />
+      <div className="h-24 animate-pulse rounded-md bg-stone-200" />
+      <div className="h-4 w-1/2 animate-pulse rounded bg-stone-200" />
+      <div className="h-3 w-full animate-pulse rounded bg-stone-100" />
+      <div className="h-3 w-5/6 animate-pulse rounded bg-stone-100" />
+      <div className="h-16 animate-pulse rounded-md bg-stone-200" />
+      <div className="h-3 w-4/5 animate-pulse rounded bg-stone-100" />
     </div>
   );
 }

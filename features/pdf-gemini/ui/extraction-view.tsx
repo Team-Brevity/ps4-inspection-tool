@@ -127,7 +127,7 @@ export function ExtractionView({
   }
 
   return (
-    <section aria-label="Drawings" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <section aria-label="Drawings" className="flex flex-col">
       <div className="screen-enter flex flex-col gap-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button ref={backRef} type="button" onClick={onBack} className={outline}>

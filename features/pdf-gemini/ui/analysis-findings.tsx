@@ -185,6 +185,7 @@ export function AnalysisFindings({
   canRemake,
   onRemake,
   onAnalysis,
+  fadeIn = false,
 }: {
   text: string;
   video: Blob | null;
@@ -193,6 +194,7 @@ export function AnalysisFindings({
   canRemake: boolean;
   onRemake: (componentId: string) => Promise<string>;
   onAnalysis: (text: string) => void;
+  fadeIn?: boolean;
 }) {
   const parsed = readFindings(text);
   const [seenVideo, setSeenVideo] = useState(video);
@@ -289,7 +291,7 @@ export function AnalysisFindings({
 
   return (
     <>
-      <section aria-label="Components" className={sideClass}>
+      <section aria-label="Components" className={fadeIn ? `${sideClass} pane-swap` : sideClass}>
         {selected ? (
           <UnitPane
             key={selected.id}
