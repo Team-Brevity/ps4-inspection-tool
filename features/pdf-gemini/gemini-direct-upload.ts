@@ -1,7 +1,7 @@
 import { geminiFileName } from "./gemini-file-name";
 
 export const VIDEO_BYTE_LIMIT = 2 * 1024 * 1024 * 1024;
-export const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+export const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
 export const GEMINI_UPLOAD_HOST = "generativelanguage.googleapis.com";
 
 const CHUNK_ATTEMPTS = 3;

@@ -4,8 +4,7 @@ import { useRef, useState } from "react";
 import { PDFDocument } from "@cantoo/pdf-lib";
 import { AttachmentBox } from "@/features/video-audio-cleanup/ui/attachment-box";
 import { mergePdfs } from "../merge-pdfs";
-import { ExtractionParseError, parseExtraction } from "../parse-extraction";
-import { shownError } from "../readable-error";
+import { parseExtraction } from "../parse-extraction";
 import {
   renderExtraction,
   type CapturedExtraction,
@@ -147,13 +146,6 @@ export function PdfToGemini({
         if (requestId !== requestRef.current) {
           return;
         }
-        const message =
-          payload &&
-          typeof payload === "object" &&
-          "error" in payload &&
-          typeof payload.error === "string"
-            ? payload.error
-            : null;
         const reply =
           payload &&
           typeof payload === "object" &&
@@ -163,19 +155,15 @@ export function PdfToGemini({
             : null;
         if (!response.ok || !reply) {
           setPhase("error");
-          setError(shownError(message, "Could not send this PDF."));
+          setError("Please try again.");
           return;
         }
         let extraction;
         try {
           extraction = parseExtraction(reply);
-        } catch (caught) {
+        } catch {
           setPhase("error");
-          setError(
-            caught instanceof ExtractionParseError
-              ? shownError(caught.raw, "Could not read the Gemini reply.")
-              : "Could not read the Gemini reply.",
-          );
+          setError("Please try again.");
           return;
         }
         const captured = await renderExtraction(
@@ -193,7 +181,7 @@ export function PdfToGemini({
           return;
         }
         setPhase("error");
-        setError(shownError(caught, "Could not send this PDF."));
+        setError("Please try again.");
       }
     })();
   }
@@ -260,9 +248,7 @@ export function PdfToGemini({
       {status ? (
         <p
           role={phase === "error" ? "alert" : "status"}
-          className={`max-h-80 overflow-y-auto whitespace-pre-wrap text-sm ${
-            phase === "error" ? "text-danger" : "text-muted"
-          }`}
+          className={`text-sm ${phase === "error" ? "text-danger" : "text-muted"}`}
         >
           {status}
         </p>

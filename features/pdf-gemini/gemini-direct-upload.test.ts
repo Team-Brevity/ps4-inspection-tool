@@ -97,7 +97,7 @@ describe("sendBlobToUploadUrl", () => {
     });
   });
 
-  it("splits the video on the 8 MiB boundary and retries a chunk without a status", async () => {
+  it("splits the video on the chunk boundary and retries a chunk without a status", async () => {
     const commands: string[] = [];
     let calls = 0;
     const blob = new Blob([new Uint8Array(UPLOAD_CHUNK_BYTES + 1)]);

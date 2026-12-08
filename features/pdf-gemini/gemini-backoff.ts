@@ -61,7 +61,10 @@ export function geminiErrorText(
 }
 
 function isRetryable(caught: unknown): boolean {
-  return caught instanceof ApiError && RETRYABLE_STATUS.has(caught.status);
+  return (
+    (caught instanceof ApiError || caught instanceof GeminiRequestError) &&
+    RETRYABLE_STATUS.has(caught.status)
+  );
 }
 
 function delay(ms: number): Promise<void> {

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { geminiErrorText, geminiHttpStatus } from "@/features/pdf-gemini/gemini-backoff";
+import { geminiErrorText, geminiHttpStatus, withBackoff } from "@/features/pdf-gemini/gemini-backoff";
 import { GeminiRequestError } from "@/features/pdf-gemini/gemini-config";
 import { PDF_BYTE_LIMIT, pdfUploadError } from "@/features/pdf-gemini/pdf-upload";
 import { sendPdfToGemini } from "@/features/pdf-gemini/send-pdf";
@@ -36,7 +36,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const text = await sendPdfToGemini(bytes, await readSystemPrompt());
+    const systemPrompt = await readSystemPrompt();
+    const text = await withBackoff(() => sendPdfToGemini(bytes, systemPrompt));
     return Response.json({ text });
   } catch (caught) {
     const accessKey = process.env.API_KEY?.trim() ?? "";

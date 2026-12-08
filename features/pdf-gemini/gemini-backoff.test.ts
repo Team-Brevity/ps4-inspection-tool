@@ -74,6 +74,22 @@ describe("withBackoff", () => {
     assert.equal(calls, BACKOFF_ATTEMPTS);
   });
 
+  it("retries a Gemini 503 from the PDF request", async () => {
+    let calls = 0;
+    const text = await withBackoff(
+      async () => {
+        calls += 1;
+        if (calls < 3) {
+          throw new GeminiRequestError(HIGH_DEMAND, 503);
+        }
+        return "ok";
+      },
+      { sleep: async () => {}, random: () => 0 },
+    );
+    assert.equal(text, "ok");
+    assert.equal(calls, 3);
+  });
+
   it("does not retry a client error or a local failure", async () => {
     let apiCalls = 0;
     await assert.rejects(
