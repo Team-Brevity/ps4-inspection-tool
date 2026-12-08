@@ -127,61 +127,63 @@ export function ExtractionView({
   }
 
   return (
-    <section aria-label="Drawings" className="screen-enter flex flex-col gap-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button ref={backRef} type="button" onClick={onBack} className={outline}>
-          Back
-        </button>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setTarget({ mode: "add" })}
-            className={outline}
-          >
-            Add Component
+    <section aria-label="Drawings" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="screen-enter flex flex-col gap-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button ref={backRef} type="button" onClick={onBack} className={outline}>
+            Back
           </button>
-          <button type="button" onClick={onFinalise} className={primary}>
-            Finalise
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setTarget({ mode: "add" })}
+              className={outline}
+            >
+              Add Component
+            </button>
+            <button type="button" onClick={onFinalise} className={primary}>
+              Finalise
+            </button>
+          </div>
         </div>
+        {captured.notes.length > 0 ? (
+          <ul className="flex flex-col gap-1 text-sm text-muted">
+            {captured.notes.map((note, index) => (
+              <li key={`${note}-${index}`}>{note}</li>
+            ))}
+          </ul>
+        ) : null}
+        <ImageGroup
+          title="Floorplans"
+          items={images.floorplans}
+          sources={captured.sources}
+          label={(item) => `Page ${item.page}`}
+          onAdjust={(index) =>
+            setTarget({ mode: "replace", group: "floorplans", index })
+          }
+          onDelete={(index) => onChange(removeImage(captured, "floorplans", index))}
+        />
+        <ImageGroup
+          title="Component drawings"
+          items={images.drawings}
+          sources={captured.sources}
+          label={(item) => `${item.name ?? "Component"}, page ${item.page}`}
+          onAdjust={(index) =>
+            setTarget({ mode: "replace", group: "drawings", index })
+          }
+          onDelete={(index) => onChange(removeImage(captured, "drawings", index))}
+        />
+        <ImageGroup
+          title="Component details"
+          items={images.details}
+          sources={captured.sources}
+          label={(item) => detailCaption(item.components, item.page)}
+          onAdjust={(index) =>
+            setTarget({ mode: "replace", group: "details", index })
+          }
+          onDelete={(index) => onChange(removeImage(captured, "details", index))}
+        />
       </div>
-      {captured.notes.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-sm text-muted">
-          {captured.notes.map((note, index) => (
-            <li key={`${note}-${index}`}>{note}</li>
-          ))}
-        </ul>
-      ) : null}
-      <ImageGroup
-        title="Floorplans"
-        items={images.floorplans}
-        sources={captured.sources}
-        label={(item) => `Page ${item.page}`}
-        onAdjust={(index) =>
-          setTarget({ mode: "replace", group: "floorplans", index })
-        }
-        onDelete={(index) => onChange(removeImage(captured, "floorplans", index))}
-      />
-      <ImageGroup
-        title="Component drawings"
-        items={images.drawings}
-        sources={captured.sources}
-        label={(item) => `${item.name ?? "Component"}, page ${item.page}`}
-        onAdjust={(index) =>
-          setTarget({ mode: "replace", group: "drawings", index })
-        }
-        onDelete={(index) => onChange(removeImage(captured, "drawings", index))}
-      />
-      <ImageGroup
-        title="Component details"
-        items={images.details}
-        sources={captured.sources}
-        label={(item) => detailCaption(item.components, item.page)}
-        onAdjust={(index) =>
-          setTarget({ mode: "replace", group: "details", index })
-        }
-        onDelete={(index) => onChange(removeImage(captured, "details", index))}
-      />
       {target && initial ? (
         <CropDialog
           key={cropKey(target)}
