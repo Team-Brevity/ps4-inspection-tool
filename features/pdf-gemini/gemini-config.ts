@@ -31,7 +31,7 @@ const ACCESS_FIELDS = [
 
 const PDF_FIELDS = [
   ...ACCESS_FIELDS,
-  "MODEL",
+  "EXTRACTION_MODEL",
   "THINKING_LEVEL",
   "MEDIA_RESOLUTION",
 ] as const;
@@ -70,7 +70,7 @@ export function readGeminiConfig(): GeminiConfig {
   const access = readAccess(PDF_FIELDS);
   return {
     ...access,
-    model: envValue("MODEL"),
+    model: envValue("EXTRACTION_MODEL"),
     thinkingLevel: readThinking("THINKING_LEVEL"),
     mediaResolution: readResolution("MEDIA_RESOLUTION"),
   };

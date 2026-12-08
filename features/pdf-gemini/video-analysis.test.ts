@@ -285,7 +285,7 @@ describe("settingsForVideo", () => {
   it("reads video settings from env without using the cropping model", () => {
     const names = [
       "API_KEY",
-      "MODEL",
+      "EXTRACTION_MODEL",
       "API_BASE",
       "API_VERSION",
       "THINKING_LEVEL",
@@ -299,7 +299,7 @@ describe("settingsForVideo", () => {
     ];
     const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
     process.env.API_KEY = "secret-key";
-    process.env.MODEL = "crop-model";
+    process.env.EXTRACTION_MODEL = "crop-model";
     process.env.API_BASE = "https://generativelanguage.googleapis.com";
     process.env.API_VERSION = "v1beta";
     process.env.THINKING_LEVEL = "minimal";

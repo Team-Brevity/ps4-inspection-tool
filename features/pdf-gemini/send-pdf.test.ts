@@ -22,7 +22,7 @@ describe("readGeminiConfig", () => {
   it("reads cropping thinking and resolution and ignores video settings", () => {
     const previous = {
 API_KEY: process.env.API_KEY,
-MODEL: process.env.MODEL,
+EXTRACTION_MODEL: process.env.EXTRACTION_MODEL,
 API_BASE: process.env.API_BASE,
 API_VERSION: process.env.API_VERSION,
 THINKING_LEVEL: process.env.THINKING_LEVEL,
@@ -32,7 +32,7 @@ VIDEO_THINKING_LEVEL: process.env.VIDEO_THINKING_LEVEL,
 VIDEO_MEDIA_RESOLUTION: process.env.VIDEO_MEDIA_RESOLUTION,
     };
     process.env.API_KEY = "secret-key";
-    process.env.MODEL = "gemini-3.1-flash-lite";
+    process.env.EXTRACTION_MODEL = "gemini-3.1-flash-lite";
     process.env.API_BASE = "https://generativelanguage.googleapis.com";
     process.env.API_VERSION = "v1beta";
     process.env.THINKING_LEVEL = "low";
