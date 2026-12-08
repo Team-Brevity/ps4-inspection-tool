@@ -24,25 +24,25 @@ export type GeminiConfig = {
 };
 
 const ACCESS_FIELDS = [
-  "GEMINI_API_KEY",
-  "GEMINI_API_BASE",
-  "GEMINI_API_VERSION",
+  "API_KEY",
+  "API_BASE",
+  "API_VERSION",
 ] as const;
 
 const PDF_FIELDS = [
   ...ACCESS_FIELDS,
-  "GEMINI_MODEL",
-  "GEMINI_THINKING_LEVEL",
-  "GEMINI_MEDIA_RESOLUTION",
+  "MODEL",
+  "THINKING_LEVEL",
+  "MEDIA_RESOLUTION",
 ] as const;
 
 const VIDEO_FIELDS = [
-  "GEMINI_VIDEO_MODEL",
-  "GEMINI_VIDEO_THINKING_LEVEL",
-  "GEMINI_VIDEO_MEDIA_RESOLUTION",
-  "GEMINI_VIDEO_MODEL_SMART",
-  "GEMINI_VIDEO_THINKING_LEVEL_SMART",
-  "GEMINI_VIDEO_MEDIA_RESOLUTION_SMART",
+  "VIDEO_MODEL",
+  "VIDEO_THINKING_LEVEL",
+  "VIDEO_MEDIA_RESOLUTION",
+  "VIDEO_MODEL_SMART",
+  "VIDEO_THINKING_LEVEL_SMART",
+  "VIDEO_MEDIA_RESOLUTION_SMART",
 ] as const;
 
 export type GeminiAccess = {
@@ -70,9 +70,9 @@ export function readGeminiConfig(): GeminiConfig {
   const access = readAccess(PDF_FIELDS);
   return {
     ...access,
-    model: envValue("GEMINI_MODEL"),
-    thinkingLevel: readThinking("GEMINI_THINKING_LEVEL"),
-    mediaResolution: readResolution("GEMINI_MEDIA_RESOLUTION"),
+    model: envValue("MODEL"),
+    thinkingLevel: readThinking("THINKING_LEVEL"),
+    mediaResolution: readResolution("MEDIA_RESOLUTION"),
   };
 }
 
@@ -81,14 +81,14 @@ export function readVideoGeminiConfig(): VideoGeminiConfig {
   return {
     ...access,
     sharp: {
-      model: envValue("GEMINI_VIDEO_MODEL"),
-      thinkingLevel: readThinking("GEMINI_VIDEO_THINKING_LEVEL"),
-      mediaResolution: readResolution("GEMINI_VIDEO_MEDIA_RESOLUTION"),
+      model: envValue("VIDEO_MODEL"),
+      thinkingLevel: readThinking("VIDEO_THINKING_LEVEL"),
+      mediaResolution: readResolution("VIDEO_MEDIA_RESOLUTION"),
     },
     blurry: {
-      model: envValue("GEMINI_VIDEO_MODEL_SMART"),
-      thinkingLevel: readThinking("GEMINI_VIDEO_THINKING_LEVEL_SMART"),
-      mediaResolution: readResolution("GEMINI_VIDEO_MEDIA_RESOLUTION_SMART"),
+      model: envValue("VIDEO_MODEL_SMART"),
+      thinkingLevel: readThinking("VIDEO_THINKING_LEVEL_SMART"),
+      mediaResolution: readResolution("VIDEO_MEDIA_RESOLUTION_SMART"),
     },
   };
 }
@@ -106,12 +106,12 @@ function readAccess(fields: readonly string[]): GeminiAccess {
     throw new GeminiRequestError(`Set ${missing.join(", ")} in .env.`, 500);
   }
 
-  const apiBase = envValue("GEMINI_API_BASE").replace(/\/+$/, "");
+  const apiBase = envValue("API_BASE").replace(/\/+$/, "");
   let baseUrl: URL;
   try {
     baseUrl = new URL(apiBase);
   } catch {
-    throw new GeminiRequestError("GEMINI_API_BASE must be an https origin.", 500);
+    throw new GeminiRequestError("API_BASE must be an https origin.", 500);
   }
   if (
     baseUrl.protocol !== "https:" ||
@@ -121,19 +121,19 @@ function readAccess(fields: readonly string[]): GeminiAccess {
     baseUrl.hash ||
     baseUrl.pathname !== "/"
   ) {
-    throw new GeminiRequestError("GEMINI_API_BASE must be an https origin.", 500);
+    throw new GeminiRequestError("API_BASE must be an https origin.", 500);
   }
 
-  const apiVersion = envValue("GEMINI_API_VERSION");
+  const apiVersion = envValue("API_VERSION");
   if (!/^v\d+(?:beta)?$/.test(apiVersion)) {
     throw new GeminiRequestError(
-      "GEMINI_API_VERSION must look like v1beta.",
+      "API_VERSION must look like v1beta.",
       500,
     );
   }
 
   return {
-    apiKey: envValue("GEMINI_API_KEY"),
+    apiKey: envValue("API_KEY"),
     apiBase,
     apiVersion,
   };

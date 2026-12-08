@@ -21,25 +21,25 @@ const pdf = new Uint8Array([37, 80, 68, 70, 45, 1, 2, 255]);
 describe("readGeminiConfig", () => {
   it("reads cropping thinking and resolution and ignores video settings", () => {
     const previous = {
-      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-      GEMINI_MODEL: process.env.GEMINI_MODEL,
-      GEMINI_API_BASE: process.env.GEMINI_API_BASE,
-      GEMINI_API_VERSION: process.env.GEMINI_API_VERSION,
-      GEMINI_THINKING_LEVEL: process.env.GEMINI_THINKING_LEVEL,
-      GEMINI_MEDIA_RESOLUTION: process.env.GEMINI_MEDIA_RESOLUTION,
-      GEMINI_VIDEO_MODEL: process.env.GEMINI_VIDEO_MODEL,
-      GEMINI_VIDEO_THINKING_LEVEL: process.env.GEMINI_VIDEO_THINKING_LEVEL,
-      GEMINI_VIDEO_MEDIA_RESOLUTION: process.env.GEMINI_VIDEO_MEDIA_RESOLUTION,
+API_KEY: process.env.API_KEY,
+MODEL: process.env.MODEL,
+API_BASE: process.env.API_BASE,
+API_VERSION: process.env.API_VERSION,
+THINKING_LEVEL: process.env.THINKING_LEVEL,
+MEDIA_RESOLUTION: process.env.MEDIA_RESOLUTION,
+VIDEO_MODEL: process.env.VIDEO_MODEL,
+VIDEO_THINKING_LEVEL: process.env.VIDEO_THINKING_LEVEL,
+VIDEO_MEDIA_RESOLUTION: process.env.VIDEO_MEDIA_RESOLUTION,
     };
-    process.env.GEMINI_API_KEY = "secret-key";
-    process.env.GEMINI_MODEL = "gemini-3.1-flash-lite";
-    process.env.GEMINI_API_BASE = "https://generativelanguage.googleapis.com";
-    process.env.GEMINI_API_VERSION = "v1beta";
-    process.env.GEMINI_THINKING_LEVEL = "low";
-    process.env.GEMINI_MEDIA_RESOLUTION = "high";
-    process.env.GEMINI_VIDEO_MODEL = "video-model";
-    process.env.GEMINI_VIDEO_THINKING_LEVEL = "high";
-    process.env.GEMINI_VIDEO_MEDIA_RESOLUTION = "ultra_high";
+    process.env.API_KEY = "secret-key";
+    process.env.MODEL = "gemini-3.1-flash-lite";
+    process.env.API_BASE = "https://generativelanguage.googleapis.com";
+    process.env.API_VERSION = "v1beta";
+    process.env.THINKING_LEVEL = "low";
+    process.env.MEDIA_RESOLUTION = "high";
+    process.env.VIDEO_MODEL = "video-model";
+    process.env.VIDEO_THINKING_LEVEL = "high";
+    process.env.VIDEO_MEDIA_RESOLUTION = "ultra_high";
     try {
       const loaded = readGeminiConfig();
       assert.equal(loaded.model, "gemini-3.1-flash-lite");

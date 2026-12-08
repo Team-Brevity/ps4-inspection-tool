@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const text = await sendPdfToGemini(bytes, await readSystemPrompt());
     return Response.json({ text });
   } catch (caught) {
-    const accessKey = process.env.GEMINI_API_KEY?.trim() ?? "";
+    const accessKey = process.env.API_KEY?.trim() ?? "";
     return Response.json(
       { error: geminiErrorText(caught, "Could not send this PDF", accessKey) },
       { status: geminiHttpStatus(caught) },

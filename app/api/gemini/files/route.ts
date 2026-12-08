@@ -87,7 +87,7 @@ export async function DELETE(request: Request) {
 }
 
 function geminiFailure(caught: unknown, fallback: string) {
-  const accessKey = process.env.GEMINI_API_KEY?.trim() ?? "";
+  const accessKey = process.env.API_KEY?.trim() ?? "";
   return Response.json(
     { error: geminiErrorText(caught, fallback, accessKey) },
     { status: geminiHttpStatus(caught) },

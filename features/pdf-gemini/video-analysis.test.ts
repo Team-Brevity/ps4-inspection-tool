@@ -284,32 +284,32 @@ describe("settingsForVideo", () => {
 
   it("reads video settings from env without using the cropping model", () => {
     const names = [
-      "GEMINI_API_KEY",
-      "GEMINI_MODEL",
-      "GEMINI_API_BASE",
-      "GEMINI_API_VERSION",
-      "GEMINI_THINKING_LEVEL",
-      "GEMINI_MEDIA_RESOLUTION",
-      "GEMINI_VIDEO_MODEL",
-      "GEMINI_VIDEO_THINKING_LEVEL",
-      "GEMINI_VIDEO_MEDIA_RESOLUTION",
-      "GEMINI_VIDEO_MODEL_SMART",
-      "GEMINI_VIDEO_THINKING_LEVEL_SMART",
-      "GEMINI_VIDEO_MEDIA_RESOLUTION_SMART",
+      "API_KEY",
+      "MODEL",
+      "API_BASE",
+      "API_VERSION",
+      "THINKING_LEVEL",
+      "MEDIA_RESOLUTION",
+      "VIDEO_MODEL",
+      "VIDEO_THINKING_LEVEL",
+      "VIDEO_MEDIA_RESOLUTION",
+      "VIDEO_MODEL_SMART",
+      "VIDEO_THINKING_LEVEL_SMART",
+      "VIDEO_MEDIA_RESOLUTION_SMART",
     ];
     const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
-    process.env.GEMINI_API_KEY = "secret-key";
-    process.env.GEMINI_MODEL = "crop-model";
-    process.env.GEMINI_API_BASE = "https://generativelanguage.googleapis.com";
-    process.env.GEMINI_API_VERSION = "v1beta";
-    process.env.GEMINI_THINKING_LEVEL = "minimal";
-    process.env.GEMINI_MEDIA_RESOLUTION = "medium";
-    process.env.GEMINI_VIDEO_MODEL = "sharp-model";
-    process.env.GEMINI_VIDEO_THINKING_LEVEL = "low";
-    process.env.GEMINI_VIDEO_MEDIA_RESOLUTION = "medium";
-    process.env.GEMINI_VIDEO_MODEL_SMART = "smart-model";
-    process.env.GEMINI_VIDEO_THINKING_LEVEL_SMART = "high";
-    process.env.GEMINI_VIDEO_MEDIA_RESOLUTION_SMART = "ultra_high";
+    process.env.API_KEY = "secret-key";
+    process.env.MODEL = "crop-model";
+    process.env.API_BASE = "https://generativelanguage.googleapis.com";
+    process.env.API_VERSION = "v1beta";
+    process.env.THINKING_LEVEL = "minimal";
+    process.env.MEDIA_RESOLUTION = "medium";
+    process.env.VIDEO_MODEL = "sharp-model";
+    process.env.VIDEO_THINKING_LEVEL = "low";
+    process.env.VIDEO_MEDIA_RESOLUTION = "medium";
+    process.env.VIDEO_MODEL_SMART = "smart-model";
+    process.env.VIDEO_THINKING_LEVEL_SMART = "high";
+    process.env.VIDEO_MEDIA_RESOLUTION_SMART = "ultra_high";
     try {
       const loaded = readVideoGeminiConfig();
       assert.equal(settingsForVideo(loaded, false).model, "sharp-model");
@@ -317,8 +317,8 @@ describe("settingsForVideo", () => {
       assert.equal(settingsForVideo(loaded, true).thinkingLevel, "high");
       assert.equal(settingsForVideo(loaded, true).mediaResolution, "ultra_high");
       assert.equal(readGeminiConfig().model, "crop-model");
-      delete process.env.GEMINI_VIDEO_MODEL;
-      assert.throws(() => readVideoGeminiConfig(), /GEMINI_VIDEO_MODEL/);
+      delete process.env.VIDEO_MODEL;
+      assert.throws(() => readVideoGeminiConfig(), /VIDEO_MODEL/);
       assert.equal(readGeminiConfig().model, "crop-model");
     } finally {
       for (const [name, value] of Object.entries(previous)) {
