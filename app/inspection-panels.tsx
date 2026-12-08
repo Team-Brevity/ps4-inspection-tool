@@ -17,11 +17,11 @@ import {
   screenForResults,
 } from "@/features/pdf-gemini/view-state";
 import { shownError } from "@/features/pdf-gemini/readable-error";
+import { uploadInspectionVideo } from "@/features/pdf-gemini/upload-video";
 import {
   onVideoIdentityChange,
   runVideoUpload,
   shouldUploadVideo,
-  type UploadAttempt,
   type VideoUploadRef,
 } from "@/features/pdf-gemini/video-upload";
 import {
@@ -48,6 +48,7 @@ export function InspectionPanels({
   const [savedAnalysis, setSavedAnalysis] = useState<SavedAnalysis | null>(null);
   const [analysing, setAnalysing] = useState(false);
   const uploadGeneration = useRef(0);
+  const uploadAbort = useRef<AbortController | null>(null);
   const uploading = useRef(false);
   const uploadFailed = useRef(false);
   const videoId = useRef<string | null>(null);
@@ -72,6 +73,8 @@ export function InspectionPanels({
   function handleVideo(next: VideoSelection) {
     if (videoId.current !== next.id) {
       uploadGeneration.current += 1;
+      uploadAbort.current?.abort();
+      uploadAbort.current = null;
       uploading.current = false;
       videoId.current = next.id;
     }
@@ -100,13 +103,18 @@ export function InspectionPanels({
       return;
     }
     const generation = uploadGeneration.current;
+    const controller = new AbortController();
+    uploadAbort.current = controller;
     uploading.current = true;
-    void runVideoUpload(() => postVideo(video.blob, video.mimeType), {
-      isCancelled: () => generation !== uploadGeneration.current,
-      deleteFile: async (name) => {
-        await reportDelete(name);
+    void runVideoUpload(
+      () => uploadInspectionVideo(video.blob, video.mimeType, controller.signal),
+      {
+        isCancelled: () => generation !== uploadGeneration.current,
+        deleteFile: async (name) => {
+          await reportDelete(name);
+        },
       },
-    })
+    )
       .then((result) => {
         if (generation !== uploadGeneration.current) {
           return;
@@ -284,36 +292,6 @@ function HomeIcon() {
       <path d="M6 10v9h12v-9" />
     </svg>
   );
-}
-
-async function postVideo(blob: Blob, mimeType: string): Promise<UploadAttempt> {
-  try {
-    const body = new FormData();
-    body.set(
-      "file",
-      new File([blob], "inspection.mp4", { type: mimeType || "video/mp4" }),
-    );
-    const response = await fetch("/api/gemini/files", { method: "POST", body });
-    const payload: unknown = await response.json().catch(() => null);
-    const record =
-      payload && typeof payload === "object"
-        ? (payload as Record<string, unknown>)
-        : {};
-    const name = typeof record.name === "string" ? record.name : null;
-    const uri = typeof record.uri === "string" ? record.uri : null;
-    const type = typeof record.mimeType === "string" ? record.mimeType : mimeType;
-    const error = shownError(record.error, "Could not upload this video.");
-    if (!response.ok || !name || !uri) {
-      return { ok: false, name, error };
-    }
-    return { ok: true, file: { name, uri, mimeType: type || "video/mp4" } };
-  } catch (caught: unknown) {
-    return {
-      ok: false,
-      name: null,
-      error: shownError(caught, "Could not upload this video."),
-    };
-  }
 }
 
 async function deleteRemote(name: string) {
