@@ -6,7 +6,7 @@ import { replaceComponentAnalysis } from "../component-remake";
 import { shownError } from "../readable-error";
 import { detailCaption } from "../detail-links";
 import { openFrameCapture } from "../frame-capture";
-import { cycleIndex, dragStep, formatFrameTime } from "../frame-cycle";
+import { dragStep, formatFrameTime } from "../frame-cycle";
 import { createFrameQueue, type CachedNeighbor, type FrameQueue } from "../frame-queue";
 import {
   mergeFrames,
@@ -33,6 +33,15 @@ const buttonClass =
 const actionClass =
   "h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-50";
 
+const splitActionClass =
+  "min-h-10 min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-2 py-2 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-50";
+
+type LocalImage = {
+  id: string;
+  name: string;
+  url: string;
+};
+
 const sideClass =
   "flex min-h-0 min-w-0 flex-col gap-2 overflow-auto rounded-md border border-stone-200 bg-white p-3";
 
@@ -53,7 +62,7 @@ const ANCHOR_ID = "anchor";
 const NO_FRAMES: ManualFrame[] = [];
 
 const arrowClass =
-  "absolute top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md border border-stone-300 bg-white text-lg leading-none text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800";
+  "flex h-8 w-8 items-center justify-center rounded-md border border-stone-300 bg-white text-lg leading-none text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-40";
 
 export type FrameApi = {
   request: (seconds: number) => Promise<string>;
@@ -191,6 +200,19 @@ export function AnalysisFindings({
   const [capture, setCapture] = useState<CaptureRequest | null>(null);
   const [remakingId, setRemakingId] = useState<string | null>(null);
   const [remakeError, setRemakeError] = useState<{ id: string; message: string } | null>(null);
+  const [localImages, setLocalImages] = useState<LocalImage[]>([]);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const localImagesRef = useRef(localImages);
+  const fileRef = useRef<HTMLInputElement>(null);
+  localImagesRef.current = localImages;
+
+  useEffect(() => {
+    return () => {
+      for (const image of localImagesRef.current) {
+        URL.revokeObjectURL(image.url);
+      }
+    };
+  }, []);
 
   if (seenVideo !== video) {
     setSeenVideo(video);
@@ -215,6 +237,26 @@ export function AnalysisFindings({
 
   function addShared(shot: Omit<SharedShot, "id">) {
     setSharedShots((current) => [...current, { id: crypto.randomUUID(), ...shot }]);
+  }
+
+  function addLocal(files: FileList) {
+    const next: LocalImage[] = [];
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) {
+        continue;
+      }
+      next.push({
+        id: crypto.randomUUID(),
+        name: file.name,
+        url: URL.createObjectURL(file),
+      });
+    }
+    if (next.length === 0) {
+      setLocalError("Choose an image file.");
+      return;
+    }
+    setLocalError(null);
+    setLocalImages((current) => [...current, ...next]);
   }
 
   async function remake(component: AnalysisComponent) {
@@ -266,14 +308,42 @@ export function AnalysisFindings({
         ) : (
           <>
             <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => setCapture({ kind: "unit" })}
-                disabled={!video || components.length === 0}
-                className={actionClass}
-              >
-                Add screenshot
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCapture({ kind: "unit" })}
+                  disabled={!video || components.length === 0}
+                  className={splitActionClass}
+                >
+                  Add screenshot
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className={splitActionClass}
+                >
+                  Add picture
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="sr-only"
+                  onChange={(event) => {
+                    const files = event.target.files;
+                    if (files && files.length > 0) {
+                      addLocal(files);
+                    }
+                    event.target.value = "";
+                  }}
+                />
+              </div>
+              {localError ? (
+                <p role="alert" className="text-sm text-red-700">
+                  {localError}
+                </p>
+              ) : null}
               {components.length === 0 ? (
                 <p className="text-sm text-stone-600">None.</p>
               ) : (
@@ -289,12 +359,12 @@ export function AnalysisFindings({
                       </button>
                       <button
                         type="button"
-                        aria-label={`Remake ${component.id}`}
+                        aria-label={`Reanalyze ${component.id}`}
                         disabled={!canRemake || remakingId !== null}
                         onClick={() => void remake(component)}
                         className="shrink-0 border-l border-stone-200 px-3 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-50"
                       >
-                        {remakingId === component.id ? "Remaking…" : "Remake"}
+                        {remakingId === component.id ? "Reanalyzing…" : "Reanalyze"}
                       </button>
                     </div>
                     {remakeError?.id === component.id ? (
@@ -307,6 +377,7 @@ export function AnalysisFindings({
               )}
             </div>
             <ComponentDetails details={details} />
+            <AddedImages images={localImages} />
           </>
         )}
       </section>
@@ -474,6 +545,63 @@ function ComponentDetails({ details }: { details: readonly ShownImage[] }) {
   );
 }
 
+function AddedImages({ images }: { images: readonly LocalImage[] }) {
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
+  const seen = useRef(images.length);
+  if (images.length > seen.current) {
+    seen.current = images.length;
+    if (!open) {
+      setOpen(true);
+    }
+  } else if (images.length !== seen.current) {
+    seen.current = images.length;
+  }
+
+  return (
+    <section aria-label="Added Images" className="rounded-md border border-stone-200 bg-white">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+        className={buttonClass}
+      >
+        <span>Added Images</span>
+        <span className="shrink-0 text-xs text-stone-600">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open ? (
+        <div id={panelId} className="border-t border-stone-200 p-2">
+          {images.length === 0 ? (
+            <p className="text-sm text-stone-600">None.</p>
+          ) : (
+            <ul
+              className="grid gap-2"
+              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(6.5rem, 1fr))" }}
+            >
+              {images.map((image) => (
+                <li key={image.id} className="min-w-0">
+                  {/* Blob URLs cannot go through the image optimizer. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={image.url}
+                    alt={image.name}
+                    draggable
+                    onDragStart={(event) =>
+                      dragStart(event, { kind: "file", url: image.url, alt: image.name })
+                    }
+                    className="aspect-[4/3] w-full cursor-grab rounded-md border border-stone-200 object-cover"
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function ShotBox({ shot }: { shot: SharedShot }) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -565,7 +693,7 @@ function ReasonBox({
         <div id={panelId} className="flex flex-col gap-2 border-t border-stone-200 p-2">
           {video ? (
             <button type="button" onClick={onCapture} className={actionClass}>
-              Take screenshot
+              Capture
             </button>
           ) : null}
           <ReasonFrame
@@ -679,7 +807,11 @@ function ReasonFrame({
   const selected = slides[selectedIndex] ?? null;
 
   function move(delta: number) {
-    const next = slides[cycleIndex(slides.length, selectedIndex, delta)];
+    const nextIndex = selectedIndex + delta;
+    if (nextIndex < 0 || nextIndex >= slides.length) {
+      return;
+    }
+    const next = slides[nextIndex];
     if (next) {
       setSelectedId(next.id);
     }
@@ -718,53 +850,97 @@ function ReasonFrame({
     return <p className="text-sm text-stone-600">Capturing frame…</p>;
   }
   const label = selected.role === "anchor" ? timestamp : formatFrameTime(selected.seconds);
+  const atStart = selectedIndex <= 0;
+  const atEnd = selectedIndex >= slides.length - 1;
   return (
-    <div className="flex flex-col gap-1">
-      <div className="relative">
-        {slides.length > 1 ? (
+    <div className="flex flex-col gap-2">
+      <div className="relative h-52 overflow-hidden [perspective:800px]">
+        {slides.map((slide, index) => {
+          const offset = index - selectedIndex;
+          if (Math.abs(offset) > 1) {
+            return null;
+          }
+          const slideLabel =
+            slide.role === "anchor" ? timestamp : formatFrameTime(slide.seconds);
+          const pose =
+            offset === 0
+              ? "translate(-50%, -50%) scale(1)"
+              : offset < 0
+                ? "translateY(-50%) scale(0.72) rotateY(18deg)"
+                : "translateY(-50%) scale(0.72) rotateY(-18deg)";
+          return (
+            // Blob URLs cannot go through the image optimizer.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={slide.id}
+              src={slide.url}
+              alt={`Frame at ${slideLabel}`}
+              draggable={offset === 0}
+              onClick={() => {
+                if (offset !== 0) {
+                  setSelectedId(slide.id);
+                }
+              }}
+              onDragStart={(event) => {
+                if (offset !== 0) {
+                  event.preventDefault();
+                  return;
+                }
+                drag.current = null;
+                dragStart(event, {
+                  kind: "frame",
+                  seconds: slide.seconds,
+                  alt: `Frame at ${slideLabel}`,
+                  previewUrl: slide.url,
+                });
+              }}
+              onPointerDown={offset === 0 ? onPointerDown : undefined}
+              onPointerUp={offset === 0 ? onPointerUp : undefined}
+              onPointerCancel={
+                offset === 0
+                  ? () => {
+                      drag.current = null;
+                    }
+                  : undefined
+              }
+              style={{
+                transform: pose,
+                opacity: offset === 0 ? 1 : 0.78,
+                width: offset === 0 ? "92%" : "34%",
+                left: offset === 0 ? "50%" : offset < 0 ? "0%" : "auto",
+                right: offset > 0 ? "0%" : "auto",
+                transformOrigin: offset < 0 ? "left center" : offset > 0 ? "right center" : "center",
+              }}
+              className={`absolute top-1/2 max-h-full rounded-md object-contain select-none transition-[transform,opacity] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none ${
+                offset === 0 ? "z-20 cursor-grab touch-none" : "z-10 cursor-pointer"
+              }`}
+            />
+          );
+        })}
+      </div>
+      {slides.length > 1 ? (
+        <div className="flex justify-center gap-2">
           <button
             type="button"
             aria-label="Earlier frame"
+            disabled={atStart}
             onClick={() => move(-1)}
-            className={`${arrowClass} left-1`}
+            className={arrowClass}
           >
             <span aria-hidden="true">‹</span>
           </button>
-        ) : null}
-        {/* Blob URLs cannot go through the image optimizer. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={selected.url}
-          alt={`Frame at ${label}`}
-          draggable
-          onDragStart={(event) => {
-            drag.current = null;
-            dragStart(event, {
-              kind: "frame",
-              seconds: selected.seconds,
-              alt: `Frame at ${label}`,
-              previewUrl: selected.url,
-            });
-          }}
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
-          onPointerCancel={() => {
-            drag.current = null;
-          }}
-          className="w-full cursor-grab touch-none rounded-md object-contain select-none"
-        />
-        {slides.length > 1 ? (
           <button
             type="button"
             aria-label="Later frame"
+            disabled={atEnd}
             onClick={() => move(1)}
-            className={`${arrowClass} right-1`}
+            className={arrowClass}
           >
             <span aria-hidden="true">›</span>
           </button>
-        ) : null}
-      </div>
-      <p aria-live="polite" className="text-xs text-stone-600">
+        </div>
+      ) : null}
+      <p aria-live="polite" className="text-center text-xs text-stone-600">
         {label}
       </p>
       {neighbors === null && !aroundError ? (

@@ -178,8 +178,35 @@ export function InspectionPanels({
     setCaptured(previous.results);
   }
 
+  function goHome() {
+    setAnalysing(false);
+    setCaptured(clearResults());
+  }
+
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      {screen.screen === "analysis" ? (
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={goHome}
+            aria-label="Home"
+            title="Home"
+            className="grid size-10 place-items-center rounded-md border border-line bg-surface text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <HomeIcon />
+          </button>
+          <button
+            type="button"
+            onClick={leaveAnalysis}
+            className="h-10 rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            Back
+          </button>
+        </div>
+      ) : (
+        <h1 className="text-2xl font-semibold tracking-tight">Inspection tool</h1>
+      )}
       <div
         hidden={screen.screen !== "attach"}
         className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${
@@ -235,10 +262,27 @@ export function InspectionPanels({
               : null,
           )}
           onComplete={rememberAnalysis}
-          onBack={leaveAnalysis}
         />
       ) : null}
-    </>
+    </div>
+  );
+}
+
+function HomeIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 10.5 12 4l8 6.5" />
+      <path d="M6 10v9h12v-9" />
+    </svg>
   );
 }
 

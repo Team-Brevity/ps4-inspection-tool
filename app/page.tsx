@@ -13,9 +13,8 @@ function mockAnalysisText(): string | null {
 export default function Home() {
   const mockAnalysis = mockAnalysisText();
   return (
-    <div className="flex flex-1 flex-col bg-canvas font-sans text-ink">
-      <main className="mx-auto flex w-full flex-1 flex-col gap-4 px-2 py-3 sm:px-3 sm:py-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Inspection tool</h1>
+    <div className="flex min-h-dvh flex-1 flex-col bg-canvas font-sans text-ink">
+      <main className="mx-auto flex w-full min-h-0 flex-1 flex-col gap-4 px-2 py-3 sm:px-3 sm:py-4">
         <InspectionPanels mockAnalysis={mockAnalysis} />
       </main>
     </div>

@@ -35,6 +35,7 @@ export function CaptureDialog(props: CaptureDialogProps) {
   const titleId = useId();
   const titleFieldId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const live = useRef(true);
   const [src, setSrc] = useState<string | null>(null);
@@ -43,6 +44,10 @@ export function CaptureDialog(props: CaptureDialogProps) {
   const [pending, setPending] = useState<CapturedFrame | null>(null);
   const [title, setTitle] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
     live.current = true;
@@ -73,7 +78,79 @@ export function CaptureDialog(props: CaptureDialogProps) {
   }, []);
 
   function onLoadedMetadata(event: SyntheticEvent<HTMLVideoElement>) {
-    event.currentTarget.currentTime = Math.max(0, startSeconds);
+    const node = event.currentTarget;
+    node.currentTime = Math.max(0, startSeconds);
+    setDuration(Number.isFinite(node.duration) ? node.duration : 0);
+  }
+
+  useEffect(() => {
+    function onChange() {
+      setFullscreen(document.fullscreenElement === stageRef.current);
+    }
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    function onKey(event: KeyboardEvent) {
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      const video = videoRef.current;
+      if (!video) {
+        return;
+      }
+      if (event.key === " " || event.key === "k") {
+        event.preventDefault();
+        if (video.paused) {
+          void video.play();
+        } else {
+          video.pause();
+        }
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        video.currentTime = Math.max(0, video.currentTime - 5);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        const limit = Number.isFinite(video.duration) ? video.duration : video.currentTime;
+        video.currentTime = Math.min(limit, video.currentTime + 5);
+      }
+    }
+    dialog.addEventListener("keydown", onKey);
+    return () => dialog.removeEventListener("keydown", onKey);
+  }, [src]);
+
+  function togglePlay() {
+    const node = videoRef.current;
+    if (!node) {
+      return;
+    }
+    if (node.paused) {
+      void node.play();
+    } else {
+      node.pause();
+    }
+  }
+
+  function toggleFullscreen() {
+    const node = stageRef.current;
+    if (!node) {
+      return;
+    }
+    if (document.fullscreenElement === node) {
+      void document.exitFullscreen();
+    } else {
+      void node.requestFullscreen();
+    }
   }
 
   async function take() {
@@ -144,7 +221,7 @@ export function CaptureDialog(props: CaptureDialogProps) {
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="m-auto flex max-h-[min(100vh-2rem,48rem)] w-[min(100vw-2rem,40rem)] max-w-none flex-col gap-4 overflow-auto rounded-md border border-stone-200 bg-white p-4 text-stone-900 backdrop:bg-stone-900/40"
+      className="m-auto flex max-h-[min(100vh-2rem,40rem)] w-[min(100vw-2rem,28rem)] max-w-none flex-col gap-4 overflow-auto rounded-md border border-stone-200 bg-white p-4 text-stone-900 backdrop:bg-stone-900/40"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -152,22 +229,81 @@ export function CaptureDialog(props: CaptureDialogProps) {
     >
       <div className="flex items-start justify-between gap-4">
         <h2 id={titleId} className="text-lg font-semibold tracking-tight">
-          {assigning ? "Save screenshot" : "Take screenshot"}
+          {assigning ? "Save screenshot" : "Capture"}
         </h2>
         <button type="button" onClick={onClose} className={actionClass}>
           Close
         </button>
       </div>
       {src ? (
-        <video
-          ref={videoRef}
-          src={src}
-          controls
-          playsInline
-          onLoadedMetadata={onLoadedMetadata}
-          className="w-full rounded-md bg-black"
-          aria-label="Inspection video"
-        />
+        <div
+          ref={stageRef}
+          className={`overflow-hidden rounded-md bg-black ${fullscreen ? "flex h-full flex-col" : ""}`}
+        >
+          <video
+            ref={videoRef}
+            src={src}
+            playsInline
+            onLoadedMetadata={onLoadedMetadata}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+            onClick={togglePlay}
+            className={
+              fullscreen
+                ? "min-h-0 w-full flex-1 object-contain"
+                : "mx-auto max-h-[min(40vh,15rem)] w-full max-w-sm cursor-pointer object-contain"
+            }
+            aria-label="Inspection video"
+          />
+          <div className="flex items-center gap-2 px-2 py-1.5 text-white">
+            <button
+              type="button"
+              aria-label={playing ? "Pause" : "Play"}
+              title={playing ? "Pause" : "Play"}
+              onClick={togglePlay}
+              className="grid size-8 place-items-center rounded-md"
+            >
+              {playing ? <PauseIcon /> : <PlayIcon />}
+            </button>
+            <input
+              aria-label="Seek"
+              type="range"
+              min={0}
+              max={duration || 0}
+              step={0.1}
+              value={Math.min(time, duration || 0)}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                const node = videoRef.current;
+                if (node) {
+                  node.currentTime = next;
+                }
+                setTime(next);
+              }}
+              className="min-w-0 flex-1"
+            />
+            <button
+              type="button"
+              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+              title={fullscreen ? "Exit full screen" : "Full screen"}
+              onClick={toggleFullscreen}
+              className="grid size-8 place-items-center rounded-md"
+            >
+              {fullscreen ? <ExitFullIcon /> : <FullIcon />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void take();
+              }}
+              disabled={busy || assigning}
+              className="h-8 rounded-md bg-white px-2 text-xs font-medium text-stone-900 disabled:opacity-50"
+            >
+              {busy ? "Capturing…" : "Capture"}
+            </button>
+          </div>
+        </div>
       ) : null}
       {assigning && pending ? (
         <form
@@ -220,23 +356,60 @@ export function CaptureDialog(props: CaptureDialogProps) {
             </button>
           </div>
         </form>
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            void take();
-          }}
-          disabled={busy}
-          className={primaryClass}
-        >
-          {busy ? "Taking screenshot…" : "Take screenshot"}
-        </button>
-      )}
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-red-700">
           {error}
         </p>
       ) : null}
     </dialog>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5" fill="currentColor">
+      <path d="M8 5.5v13l11-6.5z" />
+    </svg>
+  );
+}
+
+function PauseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5" fill="currentColor">
+      <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+    </svg>
+  );
+}
+
+function FullIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4" />
+    </svg>
+  );
+}
+
+function ExitFullIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <path d="M9 9H5V5M15 9h4V5M9 15H5v4M15 15h4v4" />
+    </svg>
   );
 }

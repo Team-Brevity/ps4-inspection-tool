@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buildAnalyseForm } from "../analyse-request";
 import { shownError } from "../readable-error";
 import { captureForComponent } from "../component-remake";
@@ -25,7 +25,6 @@ export function AnalysisView({
   mockAnalysis = null,
   cachedText = null,
   onComplete,
-  onBack,
 }: {
   captured: CapturedExtraction;
   upload: VideoUploadRef | null;
@@ -34,9 +33,7 @@ export function AnalysisView({
   mockAnalysis?: string | null;
   cachedText?: string | null;
   onComplete?: (text: string) => void;
-  onBack: () => void;
 }) {
-  const headingId = useId();
   const onCompleteRef = useRef(onComplete);
   const remakeAbort = useRef<AbortController | null>(null);
   onCompleteRef.current = onComplete;
@@ -168,19 +165,7 @@ export function AnalysisView({
   const waiting = phase.kind === "uploading" || phase.kind === "active";
 
   return (
-    <section aria-labelledby={headingId} className="screen-enter flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
-          Analysis
-        </h2>
-        <button
-          type="button"
-          onClick={onBack}
-          className="h-10 rounded-md border border-stone-300 bg-white px-4 text-sm font-medium text-stone-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
-        >
-          Back
-        </button>
-      </div>
+    <section aria-label="Analysis" className="screen-enter flex min-h-0 flex-1 flex-col">
       {waiting ? (
         <>
           <p role="status" className="sr-only">
@@ -195,7 +180,7 @@ export function AnalysisView({
         </p>
       ) : null}
       {phase.kind === "done" ? (
-        <div className="grid h-[70vh] min-h-0 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[3fr_1fr] md:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] md:grid-rows-1">
           <section
             aria-label="Drawing layout"
             className="relative h-full min-h-0 min-w-0 overflow-hidden rounded-md border border-stone-200 bg-stone-50"
@@ -221,7 +206,7 @@ function AnalysisSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="grid h-[70vh] min-h-0 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[3fr_1fr] md:grid-rows-1"
+      className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-0 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] md:grid-rows-1"
     >
       <div className="h-full min-h-0 animate-pulse rounded-md border border-stone-200 bg-stone-200" />
       <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden rounded-md border border-stone-200 bg-white p-3">

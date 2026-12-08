@@ -44,7 +44,8 @@ export type TextStyle = {
 
 export type ImageDrag =
   | { kind: "frame"; seconds: number; alt: string; previewUrl?: string }
-  | { kind: "crop"; sourceIndex: number; page: number; box: Box; alt: string };
+  | { kind: "crop"; sourceIndex: number; page: number; box: Box; alt: string }
+  | { kind: "file"; url: string; alt: string };
 
 const INSET_X = 0.06;
 const INSET_Y = 0.02;
@@ -53,7 +54,7 @@ export const TEXT_SIZE_MIN = 8;
 export const TEXT_SIZE_MAX = 38;
 
 export const IMAGE_DRAG_TYPE = "application/x-inspection-image";
-export const FIELD_BORDER_PAD_PT = 6;
+export const FIELD_BORDER_PAD_PT = 0;
 export const CHECK_COLORS = { green: "#15803d", red: "#b91c1c" } as const;
 export const FULL_CROP_SCALE = 8;
 export const FULL_CROP_LONG_EDGE = 8192;
@@ -209,6 +210,12 @@ export function decodeImageDrag(raw: string): ImageDrag | null {
         ? { previewUrl: record.previewUrl }
         : {}),
     };
+  }
+  if (record.kind === "file") {
+    if (typeof record.url !== "string" || !record.url.startsWith("blob:")) {
+      return null;
+    }
+    return { kind: "file", url: record.url, alt: record.alt };
   }
   if (record.kind === "crop") {
     if (

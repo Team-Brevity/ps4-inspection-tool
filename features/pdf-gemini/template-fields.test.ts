@@ -48,15 +48,11 @@ describe("bindingFor", () => {
 });
 
 describe("fieldCoverBox", () => {
-  it("pads each side by 6pt", () => {
-    assert.equal(FIELD_BORDER_PAD_PT, 6);
+  it("keeps the PDF widget box", () => {
+    assert.equal(FIELD_BORDER_PAD_PT, 0);
     assert.deepEqual(CHECK_COLORS, { green: "#15803d", red: "#b91c1c" });
-    assert.deepEqual(fieldCoverBox({ left: 10, top: 20, width: 30, height: 40 }, { width: 300, height: 600 }), {
-      left: 8,
-      top: 19,
-      width: 34,
-      height: 42,
-    });
+    const box = { left: 10, top: 20, width: 30, height: 40 };
+    assert.deepEqual(fieldCoverBox(box, { width: 300, height: 600 }), box);
   });
 });
 
@@ -243,13 +239,24 @@ describe("image drag payload", () => {
     };
 
     assert.equal(IMAGE_DRAG_TYPE, "application/x-inspection-image");
+    const file = {
+      kind: "file" as const,
+      url: "blob:http://localhost/added",
+      alt: "class_imbalance.png",
+    };
+
     assert.deepEqual(decodeImageDrag(encodeImageDrag(frame)), frame);
     assert.deepEqual(decodeImageDrag(encodeImageDrag(crop)), crop);
+    assert.deepEqual(decodeImageDrag(encodeImageDrag(file)), file);
   });
 
   it("rejects a payload that is not a known source", () => {
     assert.equal(decodeImageDrag("nope"), null);
     assert.equal(decodeImageDrag(JSON.stringify({ kind: "url", url: "blob:x" })), null);
+    assert.equal(
+      decodeImageDrag(JSON.stringify({ kind: "file", url: "https://example.test/a.png", alt: "x" })),
+      null,
+    );
     assert.equal(
       decodeImageDrag(JSON.stringify({ kind: "crop", sourceIndex: 0, page: 1, alt: "x" })),
       null,

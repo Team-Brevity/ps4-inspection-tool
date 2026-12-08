@@ -3,6 +3,7 @@
 import {
   type DragEvent,
   type FocusEvent,
+  type ReactNode,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -51,7 +52,9 @@ const TEMPLATE_URL = `/templates/${encodeURIComponent("Construction Monitoring R
 const EXTRA_URL = `/templates/${encodeURIComponent("Construction Monitoring Record - form_2 - V2.0.pdf")}`;
 const DOWNLOAD_NAME = "Construction Monitoring Record.pdf";
 
-type ViewTool = "arrow" | "zoom" | "pinch";
+type ViewTool = "arrow" | "zoom";
+
+const PAGE_GAP = 12;
 
 type Sheet = {
   id: string;
@@ -100,6 +103,11 @@ const toggleClass = (pressed: boolean) =>
       : "border-stone-300 bg-white text-stone-900"
   }`;
 
+const toolIdle =
+  "grid size-10 place-items-center rounded-md border border-transparent text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:text-[#57534e]";
+const toolOn =
+  "grid size-10 place-items-center rounded-md border border-accent bg-accent-soft text-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
 export function DrawingLayout({
   captured,
   captureFrame,
@@ -108,6 +116,8 @@ export function DrawingLayout({
   captureFrame: ((seconds: number) => Promise<Blob>) | null;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const activeThumbRef = useRef<HTMLButtonElement>(null);
   const transformRef = useRef<ReactZoomPanPinchContentRef>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef<HTMLElement | null>(null);
@@ -135,6 +145,9 @@ export function DrawingLayout({
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
   const [tool, setTool] = useState<ViewTool>("arrow");
+  const [page, setPage] = useState(1);
+  const [thumbs, setThumbs] = useState<Array<string | null>>([]);
+  const jumpTo = useRef<number | null>(null);
   const [layoutTick, setLayoutTick] = useState(0);
   const [barPos, setBarPos] = useState({ top: 8, left: 8 });
   const [markSlot, setMarkSlot] = useState<HTMLElement | null>(null);
@@ -152,7 +165,7 @@ export function DrawingLayout({
   }, []);
 
   useEffect(() => {
-    const node = frameRef.current;
+    const node = viewRef.current;
     if (!node || tool !== "arrow") {
       return;
     }
@@ -206,7 +219,6 @@ export function DrawingLayout({
     }
     const list = sheets;
     let cancelled = false;
-    let task: { cancel: () => void } | null = null;
     const docs: Array<Awaited<ReturnType<typeof loadPdfDocument>>> = [];
 
     async function closeDocs() {
@@ -216,7 +228,7 @@ export function DrawingLayout({
 
     void (async () => {
       try {
-        const frame = frameRef.current;
+        const frame = viewRef.current ?? frameRef.current;
         if (!frame || frame.clientWidth < 1) {
           await new Promise<void>((resolve) => {
             requestAnimationFrame(() => resolve());
@@ -225,7 +237,6 @@ export function DrawingLayout({
         if (cancelled) {
           return;
         }
-        const pdfjs = await import("pdfjs-dist");
         const found: Widget[] = [];
         const sizes: PageSize[] = [];
         let flat = 0;
@@ -233,9 +244,8 @@ export function DrawingLayout({
           const doc = await loadPdfDocument(sheet.bytes);
           docs.push(doc);
           for (let pageIndex = 0; pageIndex < sheet.pageCount; pageIndex += 1) {
-            const canvas = canvasRefs.current[flat];
-            const host = frameRef.current;
-            if (!canvas || !host || cancelled) {
+            const host = viewRef.current ?? frameRef.current;
+            if (!host || cancelled) {
               await closeDocs();
               return;
             }
@@ -243,21 +253,6 @@ export function DrawingLayout({
             const base = pdfPage.getViewport({ scale: 1 });
             const cssWidth = Math.max(1, host.clientWidth);
             const cssHeight = cssWidth * (base.height / base.width);
-            const pixelRatio = window.devicePixelRatio || 1;
-            const viewport = pdfPage.getViewport({
-              scale: (cssWidth / base.width) * pixelRatio,
-            });
-            canvas.width = Math.max(1, Math.round(viewport.width));
-            canvas.height = Math.max(1, Math.round(viewport.height));
-            canvas.style.width = `${cssWidth}px`;
-            canvas.style.height = `${cssHeight}px`;
-            const renderTask = pdfPage.render({
-              canvas,
-              viewport,
-              annotationMode: pdfjs.AnnotationMode.DISABLE,
-            });
-            task = renderTask;
-            await renderTask.promise;
             if (cancelled) {
               await closeDocs();
               return;
@@ -300,10 +295,158 @@ export function DrawingLayout({
 
     return () => {
       cancelled = true;
-      task?.cancel();
       void closeDocs();
     };
   }, [sheets]);
+
+  useEffect(() => {
+    const count = pageSizes.length;
+    if (count < 1) {
+      return;
+    }
+    const target = jumpTo.current;
+    if (target !== null && target <= count) {
+      jumpTo.current = null;
+      const api = transformRef.current;
+      if (api) {
+        let y = 0;
+        for (let index = 0; index < target - 1; index += 1) {
+          y += (pageSizes[index]?.cssHeight ?? 0) + PAGE_GAP;
+        }
+        const { scale, positionX } = api.state;
+        api.setTransform(positionX, -y * scale, scale, 200, "easeOutCubic");
+      }
+      return;
+    }
+    if (page > count) {
+      setPage(count);
+    }
+  }, [page, pageSizes]);
+
+  useEffect(() => {
+    if (!ready || sheets.length < 1) {
+      return;
+    }
+    const list = sheets;
+    let cancelled = false;
+    let task: { cancel: () => void } | null = null;
+    const docs: Array<Awaited<ReturnType<typeof loadPdfDocument>>> = [];
+    void (async () => {
+      try {
+        const host = viewRef.current;
+        if (!host || cancelled) {
+          return;
+        }
+        const pdfjs = await import("pdfjs-dist");
+        const cssWidth = Math.max(1, host.clientWidth);
+        const pixelRatio = window.devicePixelRatio || 1;
+        for (const sheet of list) {
+          const doc = await loadPdfDocument(sheet.bytes);
+          docs.push(doc);
+          for (let pageIndex = 0; pageIndex < sheet.pageCount; pageIndex += 1) {
+            const flat = flatIndexOf(list, sheet.id, pageIndex);
+            const canvas = canvasRefs.current[flat];
+            if (!canvas || cancelled) {
+              return;
+            }
+            const pdfPage = await doc.getPage(pageIndex + 1);
+            const base = pdfPage.getViewport({ scale: 1 });
+            const cssHeight = cssWidth * (base.height / base.width);
+            const viewport = pdfPage.getViewport({
+              scale: (cssWidth / base.width) * pixelRatio,
+            });
+            canvas.width = Math.max(1, Math.round(viewport.width));
+            canvas.height = Math.max(1, Math.round(viewport.height));
+            canvas.style.width = `${cssWidth}px`;
+            canvas.style.height = `${cssHeight}px`;
+            const renderTask = pdfPage.render({
+              canvas,
+              viewport,
+              annotationMode: pdfjs.AnnotationMode.DISABLE,
+            });
+            task = renderTask;
+            await renderTask.promise;
+          }
+        }
+      } catch (caught: unknown) {
+        if (cancelled || isCancel(caught)) {
+          return;
+        }
+      } finally {
+        await Promise.all(docs.splice(0).map((doc) => doc.cleanup()));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      task?.cancel();
+    };
+  }, [ready, sheets]);
+
+  useEffect(() => {
+    if (sheets.length < 1) {
+      return;
+    }
+    const list = sheets;
+    let cancelled = false;
+    let task: { cancel: () => void } | null = null;
+    const docs: Array<Awaited<ReturnType<typeof loadPdfDocument>>> = [];
+    void (async () => {
+      try {
+        const pdfjs = await import("pdfjs-dist");
+        let flat = 0;
+        for (const sheet of list) {
+          const doc = await loadPdfDocument(sheet.bytes);
+          docs.push(doc);
+          for (let pageIndex = 0; pageIndex < sheet.pageCount; pageIndex += 1) {
+            if (cancelled) {
+              return;
+            }
+            const pdfPage = await doc.getPage(pageIndex + 1);
+            const base = pdfPage.getViewport({ scale: 1 });
+            const cssWidth = 96;
+            const viewport = pdfPage.getViewport({
+              scale: cssWidth / base.width,
+            });
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(viewport.width));
+            canvas.height = Math.max(1, Math.round(viewport.height));
+            const renderTask = pdfPage.render({
+              canvas,
+              viewport,
+              annotationMode: pdfjs.AnnotationMode.DISABLE,
+            });
+            task = renderTask;
+            await renderTask.promise;
+            if (cancelled) {
+              return;
+            }
+            const url = canvas.toDataURL("image/jpeg", 0.72);
+            const index = flat;
+            flat += 1;
+            setThumbs((current) => {
+              const next = current.length === countPages(list) ? current.slice() : Array.from({ length: countPages(list) }, () => null);
+              next[index] = url;
+              return next;
+            });
+          }
+        }
+      } catch (caught: unknown) {
+        if (cancelled || isCancel(caught)) {
+          return;
+        }
+      } finally {
+        await Promise.all(docs.splice(0).map((doc) => doc.cleanup()));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      task?.cancel();
+    };
+  }, [sheets]);
+
+  useEffect(() => {
+    activeThumbRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [page, sheets]);
 
   useEffect(() => {
     if (widgets.length < 1 || pageSizes.length < 1) {
@@ -568,6 +711,13 @@ export function DrawingLayout({
       }
       return captureFrame(drag.seconds);
     }
+    if (drag.kind === "file") {
+      const response = await fetch(drag.url);
+      if (!response.ok) {
+        throw new Error("Could not read this image.");
+      }
+      return response.blob();
+    }
     const source = captured.sources[drag.sourceIndex];
     if (!source) {
       throw new Error("Could not capture this image.");
@@ -594,6 +744,7 @@ export function DrawingLayout({
       if (!mounted.current) {
         return;
       }
+      jumpTo.current = countPages(sheets) + 1;
       setSheets((current) => [
         ...current,
         { id: crypto.randomUUID(), bytes: data, pageCount: count },
@@ -696,47 +847,53 @@ export function DrawingLayout({
     }
   }
 
+  function pageTop(index: number): number {
+    let y = 0;
+    for (let i = 0; i < index; i += 1) {
+      y += (pageSizes[i]?.cssHeight ?? 0) + PAGE_GAP;
+    }
+    return y;
+  }
+
+  function pageInView(): number {
+    const api = transformRef.current;
+    const host = viewRef.current;
+    if (!api || !host || pageSizes.length < 1) {
+      return 1;
+    }
+    const { positionY, scale } = api.state;
+    const mid = (-positionY + host.clientHeight / 2) / Math.max(scale, 0.01);
+    let y = 0;
+    for (let index = 0; index < pageSizes.length; index += 1) {
+      const height = pageSizes[index]?.cssHeight ?? 0;
+      if (mid < y + height) {
+        return index + 1;
+      }
+      y += height + PAGE_GAP;
+    }
+    return pageSizes.length;
+  }
+
+  function showPage(next: number) {
+    const count = countPages(sheets);
+    if (next < 1 || next > count) {
+      return;
+    }
+    focusRef.current?.blur();
+    focusRef.current = null;
+    setFocused(null);
+    const api = transformRef.current;
+    if (api) {
+      const { scale, positionX } = api.state;
+      api.setTransform(positionX, -pageTop(next - 1) * scale, scale, 200, "easeOutCubic");
+    }
+  }
+
+  const pageCount = countPages(sheets);
+
   return (
-    <div ref={frameRef} className="absolute inset-0">
-      <div
-        role="group"
-        aria-label="View tools"
-        className="view-tools absolute top-2 left-2 z-20 flex max-w-[calc(100%-1rem)] flex-wrap gap-1 rounded-md border border-stone-300 bg-white p-1 shadow-sm"
-      >
-        {(
-          [
-            ["arrow", "Arrow"],
-            ["zoom", "Zoom"],
-            ["pinch", "Pinch"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={tool === id}
-            onClick={() => setTool(id)}
-            className={toggleClass(tool === id)}
-          >
-            {label}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => void addPage()}
-          disabled={adding || !ready}
-          className={`${toggleClass(false)} disabled:opacity-50`}
-        >
-          {adding ? "Adding…" : "Add page"}
-        </button>
-        <button
-          type="button"
-          onClick={() => void downloadPdf()}
-          disabled={!ready || exporting}
-          className={`${toggleClass(false)} disabled:opacity-50`}
-        >
-          {exporting ? "Downloading…" : "Download"}
-        </button>
-      </div>
+    <div ref={frameRef} className="absolute inset-0 flex min-h-0">
+      <div ref={viewRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       <TransformWrapper
         ref={transformRef}
         minScale={SNIP_MIN_SCALE}
@@ -748,18 +905,14 @@ export function DrawingLayout({
         autoAlignment={{ disabled: true }}
         doubleClick={{ disabled: true }}
         panning={{ velocityDisabled: true, excluded: ["field-overlay"] }}
-        wheel={
-          tool === "zoom"
-            ? { disabled: false }
-            : tool === "pinch"
-              ? { wheelDisabled: true, touchPadDisabled: false }
-              : { disabled: true }
-        }
-        pinch={{ disabled: tool !== "pinch" }}
+        wheel={tool === "zoom" ? { disabled: false } : { disabled: true }}
+        pinch={{ disabled: false }}
         onTransform={() => {
           if (focused) {
             setLayoutTick((value) => value + 1);
           }
+          const next = pageInView();
+          setPage((current) => (current === next ? current : next));
         }}
       >
         <TransformComponent
@@ -768,7 +921,8 @@ export function DrawingLayout({
           contentStyle={{ width: "fit-content", height: "fit-content" }}
         >
           <div
-            className="flex flex-col gap-3"
+            className="flex flex-col"
+            style={{ gap: PAGE_GAP }}
             onPointerDown={(event) => {
               const target = event.target;
               if (target instanceof Element && target.closest(".field-overlay, .style-bar")) {
@@ -942,6 +1096,52 @@ export function DrawingLayout({
           </div>
         </TransformComponent>
       </TransformWrapper>
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
+        <div
+          role="group"
+          aria-label="View tools"
+          className="view-tools pointer-events-auto flex gap-1 rounded-md border border-line bg-surface/90 p-1 shadow-[0_1px_2px_rgb(28_25_23/0.06)] backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-surface [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none"
+        >
+          {(
+            [
+              ["arrow", "Arrow"],
+              ["zoom", "Zoom"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={tool === id}
+              aria-label={label}
+              title={label}
+              className={tool === id ? toolOn : toolIdle}
+              onClick={() => setTool(id)}
+            >
+              {id === "arrow" ? <ArrowIcon /> : <ZoomIcon />}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-label={adding ? "Adding page" : "Add page"}
+            title={adding ? "Adding page" : "Add page"}
+            onClick={() => void addPage()}
+            disabled={adding || !ready}
+            className={toolIdle}
+          >
+            <AddPageIcon />
+          </button>
+          <button
+            type="button"
+            aria-label={exporting ? "Downloading" : "Download"}
+            title={exporting ? "Downloading" : "Download"}
+            onClick={() => void downloadPdf()}
+            disabled={!ready || exporting}
+            className={toolIdle}
+          >
+            <DownloadIcon />
+          </button>
+        </div>
+      </div>
       {focused && focusedEntry ? (
         <div
           ref={barRef}
@@ -1054,21 +1254,133 @@ export function DrawingLayout({
         </p>
       ) : null}
       {addError ? (
-        <p role="alert" className="absolute right-2 bottom-10 left-2 text-sm text-red-700">
+        <p role="alert" className="absolute right-2 bottom-16 left-2 z-20 text-sm text-red-700">
           {addError}
         </p>
       ) : null}
       {exportError ? (
-        <p role="alert" className="absolute top-14 right-2 left-2 z-20 text-sm text-red-700">
+        <p role="alert" className="absolute top-2 right-2 left-2 z-20 text-sm text-red-700">
           {exportError}
         </p>
       ) : null}
       {dropError ? (
-        <p role="alert" className="absolute right-2 bottom-2 left-2 text-sm text-red-700">
+        <p role="alert" className="absolute right-2 bottom-16 left-2 z-20 text-sm text-red-700">
           {dropError}
         </p>
       ) : null}
+      </div>
+      <nav
+        aria-label="Pages"
+        className="flex min-h-0 w-[4.75rem] shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain border-l border-line bg-canvas p-1"
+      >
+        {pageCount === 0 ? (
+          <p className="text-xs text-muted">Loading pages.</p>
+        ) : (
+          Array.from({ length: pageCount }, (_, index) => {
+            const number = index + 1;
+            const current = number === page;
+            const url = thumbs[index] ?? null;
+            return (
+              <button
+                key={number}
+                ref={current ? activeThumbRef : undefined}
+                type="button"
+                aria-current={current ? "page" : undefined}
+                aria-label={`Page ${number}`}
+                onClick={() => showPage(number)}
+                className={`flex shrink-0 flex-col items-center gap-1 rounded-md border p-1 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  current
+                    ? "border-accent bg-accent-soft text-accent-ink"
+                    : "border-line bg-surface text-muted"
+                }`}
+              >
+                <span className="block aspect-[3/4] w-full overflow-hidden rounded-sm bg-canvas">
+                  {url ? (
+                    // Thumbnails are data URLs from the local PDF.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={url} alt="" className="h-full w-full object-contain" />
+                  ) : null}
+                </span>
+                {number}
+              </button>
+            );
+          })
+        )}
+      </nav>
     </div>
+  );
+}
+
+function countPages(sheets: readonly Sheet[]): number {
+  return sheets.reduce((total, sheet) => total + sheet.pageCount, 0);
+}
+
+function locatePage(
+  sheets: readonly Sheet[],
+  flat: number,
+): { sheet: Sheet; pageIndex: number } | null {
+  let index = 0;
+  for (const sheet of sheets) {
+    if (flat < index + sheet.pageCount) {
+      return { sheet, pageIndex: flat - index };
+    }
+    index += sheet.pageCount;
+  }
+  return null;
+}
+
+function ToolSvg({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  );
+}
+
+function ArrowIcon() {
+  return (
+    <ToolSvg>
+      <path d="M4 4l7 16 2-7 7-2z" />
+    </ToolSvg>
+  );
+}
+
+function ZoomIcon() {
+  return (
+    <ToolSvg>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" />
+    </ToolSvg>
+  );
+}
+
+function AddPageIcon() {
+  return (
+    <ToolSvg>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M12 18v-6" />
+      <path d="M9 15h6" />
+    </ToolSvg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <ToolSvg>
+      <path d="M12 3v12" />
+      <path d="M7 11l5 5 5-5" />
+      <path d="M5 21h14" />
+    </ToolSvg>
   );
 }
 
